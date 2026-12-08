@@ -82,3 +82,22 @@ uint8_t* apkRead(const char* name, size_t* size)
     }
     return NULL;
 }
+
+// Calls visit with the name of every file in the APK
+void apkList(void (*visit)(const char* name, void* ctx), void* ctx)
+{
+    if (!directory) return;
+    const uint8_t* e = directory;
+    for (uint32_t i = 0; i < entryCount; i++) {
+        if ((size_t)(e - apk) + 46 > apkSize || rd32(e) != 0x02014b50) return;
+        uint16_t n = rd16(e + 28), extra = rd16(e + 30), comment = rd16(e + 32);
+        if ((size_t)(e - apk) + 46 + n > apkSize) return;
+        char name[1024];
+        if (n < sizeof name) {
+            memcpy(name, e + 46, n);
+            name[n] = 0;
+            visit(name, ctx);
+        }
+        e += 46 + n + extra + comment;
+    }
+}

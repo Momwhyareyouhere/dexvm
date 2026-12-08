@@ -79,7 +79,8 @@ public final class ActivityThread {
             } else if (step.startsWith("press:")) {        // press:x,y: down only (shows the pressed look)
                 int comma = step.indexOf(',');
                 root.dispatchTouch(MotionEvent.ACTION_DOWN, Integer.parseInt(step.substring(6, comma)), Integer.parseInt(step.substring(comma + 1)));
-            } else if (step.startsWith("png:")) {
+            } else if (step.startsWith("png:")) {         // draws what changed since the last frame first
+                root.doFrame(canvas);
                 System.out.println("png " + step.substring(4) + ": " + canvas.writePng(step.substring(4)));
             } else if (step.equals("tree")) {
                 System.out.print(ViewRoot.describe(root.getView()));

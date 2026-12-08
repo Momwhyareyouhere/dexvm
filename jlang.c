@@ -213,7 +213,7 @@ Object* classMirror(Class* cls)
     }
     return cls->mirror;
 }
-static Class* mirrorClass(Object* mirror) { return *(Class**)NATIVE_DATA(mirror, mirror->cls); }
+Class* mirrorClass(Object* mirror) { return *(Class**)NATIVE_DATA(mirror, mirror->cls); }
 static void cls_getName(uint64_t* args, uint64_t* ret)
 {
     char* n = javaName(mirrorClass(ARG_O(0))->name);
@@ -466,6 +466,10 @@ static void sys_nanoTime(uint64_t* args, uint64_t* ret)
     RET_J((int64_t)t.tv_sec * 1000000000 + t.tv_nsec);
 }
 static void sys_identityHashCode(uint64_t* args, uint64_t* ret) { RET_I((int32_t)((uintptr_t)ARG_O(0) >> 4)); }
+// System.loadLibrary("foo") loads libfoo.so, System.load a full path (see jni.c)
+static void sys_loadLibrary(uint64_t* args, uint64_t* ret) { (void)ret; jniLoadLibrary(ARG_O(0), 0); }
+static void sys_load(uint64_t* args, uint64_t* ret) { (void)ret; jniLoadLibrary(ARG_O(0), 1); }
+
 static void sys_arraycopy(uint64_t* args, uint64_t* ret)
 {
     (void)ret;
@@ -968,7 +972,8 @@ void registerJavaLang(void)
     static const NativeMethodDef sys[] = {
         S("currentTimeMillis", "()J", sys_currentTimeMillis), S("nanoTime", "()J", sys_nanoTime),
         S("identityHashCode", "(Ljava/lang/Object;)I", sys_identityHashCode),
-        S("arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V", sys_arraycopy), END};
+        S("arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V", sys_arraycopy),
+        S("loadLibrary", "(Ljava/lang/String;)V", sys_loadLibrary), S("load", "(Ljava/lang/String;)V", sys_load), END};
     static const NativeFieldDef sysFields[] = {{"out", "Ljava/io/PrintStream;", 1}, {"err", "Ljava/io/PrintStream;", 1}, {NULL, NULL, 0}};
     Class* system = defineNativeClass("Ljava/lang/System;", "Ljava/lang/Object;", 0, sys, sysFields);
     staticField(system, "out")->staticValue = (uint64_t)(uintptr_t)newObject(printStream);
@@ -1078,7 +1083,12 @@ void registerJavaLang(void)
         {"Ljava/lang/InterruptedException;", "Ljava/lang/Exception;"},
         {"Ljava/io/IOException;", "Ljava/lang/Exception;"},
         {"Ljava/util/NoSuchElementException;", "Ljava/lang/RuntimeException;"},
-        {"Ljava/lang/IncompatibleClassChangeError;", "Ljava/lang/Error;"},
+        {"Ljava/lang/LinkageError;", "Ljava/lang/Error;"},
+        {"Ljava/lang/IncompatibleClassChangeError;", "Ljava/lang/LinkageError;"},
+        {"Ljava/lang/UnsatisfiedLinkError;", "Ljava/lang/LinkageError;"},
+        {"Ljava/lang/NoClassDefFoundError;", "Ljava/lang/LinkageError;"},
+        {"Ljava/lang/NoSuchMethodError;", "Ljava/lang/IncompatibleClassChangeError;"},
+        {"Ljava/lang/NoSuchFieldError;", "Ljava/lang/IncompatibleClassChangeError;"},
         {"Ljava/lang/AbstractMethodError;", "Ljava/lang/IncompatibleClassChangeError;"},
         {NULL, NULL}};
     for (int i = 0; hierarchy[i][0]; i++) defineNativeClass(hierarchy[i][0], hierarchy[i][1], 0, NULL, NULL);

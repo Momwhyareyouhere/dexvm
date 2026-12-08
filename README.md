@@ -1,8 +1,9 @@
 # dexvm
 
 A virtual machine for Android's Dalvik bytecode (`classes.dex`), written in C,
-with a small Android framework of its own. The goal: run a small Java-only
-Android app (`example.apk`, a "circle reveal" UI demo) without Android.
+with a small Android framework of its own. It runs Android apps without
+Android: their Java code here, their native ARM64 code (JNI) in
+[arm64emu](https://github.com/Momwhyareyouhere/arm64emu).
 
 ## Status
 
@@ -12,6 +13,10 @@ Android app (`example.apk`, a "circle reveal" UI demo) without Android.
 | 2 | Mini Android framework without graphics (Activity, Views, layouts, resources) | done |
 | 3 | Window and drawing | done |
 | 4 | Input and animation | done |
+| 5 | JNI: native ARM64 libraries through arm64emu | done |
+
+The first app it ran is `example.apk`, a small Java-only "circle reveal" UI
+demo. `demo/jni-app` is one with native code (see below).
 
 ## The framework
 
@@ -43,6 +48,40 @@ boxes, the exception classes), `java.io.PrintStream`, `java.util.ArrayList`.
 
 There is no garbage collector yet: nothing is ever freed.
 
+## JNI: native code
+
+Apps often have native code: C or C++ compiled for ARM64, in the APK's
+`lib/arm64-v8a/*.so`. `jni.c` connects it with arm64emu, which runs ARM64 code
+on the PC and shares dexvm's memory (a pointer means the same on both sides):
+
+- `System.loadLibrary("foo")` finds `libfoo.so` in the APK (the APK's libraries
+  go to a temporary folder for the time dexvm runs), or else in a folder of
+  `DEXVM_LIBRARY_PATH`. arm64emu loads it with the libraries it needs, and
+  dexvm calls its `JNI_OnLoad`.
+- A `native` method runs `Java_<class>_<method>` (or the long, overloaded
+  name, or what `RegisterNatives` gave), with its arguments in the ARM64
+  registers and on the stack as the ARM64 calling convention has them.
+- The native code gets a `JNIEnv`: all 236 JNI functions are arm64emu callback
+  stubs that land in `jni.c`. Families like `CallStaticIntMethodV` or
+  `SetFloatField` are sorted by name, so all their types are covered:
+  calls (variadic, `va_list` and `jvalue` forms), fields, strings, arrays,
+  exceptions, references, `RegisterNatives`, `GetEnv`/`AttachCurrentThread`.
+
+References are plain pointers: with no garbage collector nothing moves, so
+`Get<Type>ArrayElements` gives the array itself. Not there yet: direct
+`ByteBuffer`s, reflection (`FromReflectedMethod` ...), and Java calls from
+other native threads (dexvm runs Java on one thread; it stops with a message).
+
+Without arm64emu next to this folder (`../arm64emu`, or `make ARM64EMU=path`),
+dexvm still builds; loading a library then throws `UnsatisfiedLinkError`.
+
+`demo/jni-app` is a small app built like a real one: an activity whose text
+comes from C (`jni/native-lib.c`, compiled for ARM64, formatting with
+`snprintf` and logging with `__android_log_print`):
+
+    make demo                          # build/jni-demo.apk
+    ./dexvm --apk build/jni-demo.apk
+
 ## Building and testing
 
     make            # ./dexvm
@@ -51,6 +90,12 @@ There is no garbage collector yet: nothing is ever freed.
 
 `make` also builds `framework.dex`. Both need a JDK and the Android SDK
 (`d8`, `android.jar`, see the Makefile), zlib, SDL2, cairo and fontconfig.
+
+A test with a C file (`tests/JniTest.java` + `tests/JniTest.c`) tests JNI: the
+C file is compiled twice, for the PC (the real JVM loads it) and for ARM64
+(dexvm runs it in arm64emu), and both must print the same. The ARM64 build
+needs clang and lld, but no Android NDK: the test uses JNI only, no C library
+(`tests/arm64-include/stdio.h` stands in for the one header `jni.h` includes).
 
 ## Running
 
@@ -85,6 +130,8 @@ When a program needs something the VM does not have yet, it stops with
 | `jlang.c` | the Java classes written in C |
 | `android.c`, `apk.c` | the framework's C parts; reading APKs (zip) |
 | `gfx.c` | drawing (cairo), text, the window (SDL2) |
+| `jni.c` | JNI: native libraries in arm64emu (`jninames.h`: the JNI table's slots, from `tools/jninames.py`) |
+| `demo/jni-app` | a demo app with native code (`make demo`) |
 | `framework/src` | the Android framework, in Java |
 | `main.c` | the command line |
 | `vm.h` | shared definitions |

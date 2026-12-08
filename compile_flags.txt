@@ -3,6 +3,7 @@
 -D_GNU_SOURCE
 -Wall
 -Wextra
+-I../arm64emu
 -I/usr/include/SDL2
 -I/usr/include/cairo
 -I/usr/include/pixman-1

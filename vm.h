@@ -28,6 +28,7 @@ DexFile* dexOpenMemory(const uint8_t* base, size_t size, const char* name);
 // APK files (zip): a file's bytes, malloc'ed; NULL if the APK has no such file
 int apkOpen(const char* path);
 uint8_t* apkRead(const char* name, size_t* size);
+void apkList(void (*visit)(const char* name, void* ctx), void* ctx);   // every file's name
 void registerAndroid(void);
 void registerGraphics(void);
 const char* dexString(DexFile* dex, uint32_t index);      // MUTF-8 text of a string
@@ -83,6 +84,8 @@ struct Method {
     uint32_t insnsSize;
     // or C code (native methods)
     NativeFn native;
+    // or ARM64 code in a native library (JNI, see jni.c): its address, 0 until first called
+    uint64_t jniCode;
 };
 
 struct Field {
@@ -151,6 +154,7 @@ void registerJavaLang(void);
 // into C); bound when the class loads, by class, name and signature
 void registerNatives(const char* className, const NativeMethodDef* methods);
 Object* classMirror(Class* cls);                   // the java.lang.Class object of a class
+Class* mirrorClass(Object* mirror);                // and back
 
 // Methods and fields
 void describeSignature(const char* sig, int isStatic, char** shorty, int* argWords);
@@ -172,6 +176,10 @@ void throwNew(const char* className, const char* message);
 
 // Running code
 uint64_t invokeMethod(Method* m, uint64_t* args);  // args: one entry per parameter (see NativeFn)
+
+// JNI (jni.c): native libraries run in arm64emu
+void jniLoadLibrary(Object* name, int isPath);     // System.loadLibrary(name) / System.load(path)
+uint64_t jniCall(Method* m, uint64_t* args);       // runs a "native" method without C code
 _Noreturn void vmFail(const char* fmt, ...);
 
 #endif

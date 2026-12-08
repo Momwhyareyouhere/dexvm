@@ -141,6 +141,11 @@ static uint64_t callWithWords(Method* m, const uint64_t* words)
         m->native(args, &ret);
         return normalize(m, ret);
     }
+    if (!m->insns && (m->access & 0x0100)) {   // ACC_NATIVE: code in a native library (JNI)
+        uint64_t args[260];
+        wordsToArgs(m, words, args);
+        return normalize(m, jniCall(m, args));
+    }
     if (!m->insns) {
         char msg[512];
         snprintf(msg, sizeof msg, "%s.%s%s", m->cls ? m->cls->name : "?", m->name, m->sig);
