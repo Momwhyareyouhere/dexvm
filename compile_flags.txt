@@ -1,0 +1,10 @@
+-xc
+-std=c11
+-D_GNU_SOURCE
+-Wall
+-Wextra
+-I/usr/include/SDL2
+-I/usr/include/cairo
+-I/usr/include/pixman-1
+-I/usr/include/freetype2
+-I/usr/include/libpng16

@@ -1,0 +1,5 @@
+*.o
+/dexvm
+/framework.dex
+/build/
+/tests/build/
