@@ -111,10 +111,19 @@ public class TextView extends View {
         setMeasuredDimension(w, resolveSize(h, heightMeasureSpec));
     }
 
-    @Override protected void onDraw(Canvas canvas) {
+    @Override protected void onDraw(Canvas canvas) { drawTextLines(canvas, mText, mTextPaint); }
+
+    /** Where the last drawTextLines ended: after the last character, and its line's top and bottom (EditText's cursor). */
+    protected float mEndX, mEndTop, mEndBottom;
+
+    /** Draws text the way this view places its own: broken into lines, placed by the gravity. */
+    protected final void drawTextLines(Canvas canvas, String text, Paint paint) {
+        String saved = mText;
+        mText = text;                                // breakLines works on mText
         int left = getCompoundPaddingLeft(), right = getWidth() - mPaddingRight;
         int top = mPaddingTop, bottom = getHeight() - mPaddingBottom;
         java.util.ArrayList<String> lines = breakLines(right - left);
+        mText = saved;
         int textH = lines.size() * lineHeight();
         float y;
         switch (mGravity & Gravity.VERTICAL_GRAVITY_MASK) {
@@ -124,14 +133,17 @@ public class TextView extends View {
         }
         for (int i = 0; i < lines.size(); i++) {
             String line = lines.get(i);
-            float textW = mTextPaint.measureText(line);
+            float textW = paint.measureText(line);
             float x;
             switch (mGravity & Gravity.HORIZONTAL_GRAVITY_MASK) {
                 case Gravity.CENTER_HORIZONTAL: x = left + (right - left - textW) / 2; break;
                 case Gravity.RIGHT: x = right - textW; break;
                 default: x = left;
             }
-            canvas.drawText(line, x, y + i * lineHeight() - mTextPaint.ascent(), mTextPaint);
+            canvas.drawText(line, x, y + i * lineHeight() - paint.ascent(), paint);
+            mEndX = x + textW;
+            mEndTop = y + i * lineHeight();
+            mEndBottom = mEndTop + lineHeight();
         }
     }
 }

@@ -28,16 +28,18 @@ from the APK, creating objects by class name, the clock.
 What it has: `Activity` and the start-up from the manifest (`ActivityThread`),
 a window (SDL2) and drawing (`Canvas` on cairo, in `gfx.c`; text in the system's
 sans-serif via fontconfig, regular or light), touch input (`MotionEvent`,
-pressed states, clicks),
+pressed states, clicks), the keyboard (focus, `<requestFocus/>`, typed text in
+any layout, Backspace and Enter),
 resources (`resources.arsc`, binary XML layouts and drawables), `LayoutInflater`,
 `View`/`ViewGroup` with Android's measuring rules, `FrameLayout`, `LinearLayout`
-(with weights), `TextView`, `Button`, `CheckBox`, `Paint`/`Path`/`Matrix`,
+(with weights), `TextView`, `Button`, `CheckBox`, `EditText` (text goes at the
+end: no moving the cursor yet), `ListView` (only its space: no adapters yet), `Paint`/`Path`/`Matrix`,
 drawables (`ColorDrawable`, `ShapeDrawable`, `<shape>`, `<selector>`), animators
 (`ValueAnimator`, `ObjectAnimator`, `view.animate()`), posted `Runnable`s.
 
 It imitates a 480x800 phone at 240 dpi (1.5 pixels per dp) running Android 4.4
 with the Holo Light theme. Not there: images (PNG drawables), themes and styles
-from the app (Holo's look is built in), scrolling, keyboards, menus.
+from the app (Holo's look is built in), scrolling, list items, menus.
 
 Step 1 covers all Dalvik opcodes (0x00-0xe2 without the Android 8+ invoke-custom /
 invoke-polymorphic), class loading and static initialization from dex files,
@@ -105,7 +107,8 @@ starts the app's launcher activity in a window (Esc or closing it quits).
 With test steps after the APK there is no window: it prints the view tree,
 runs a second of frames, then the steps: `click:btn_1` (the view with that id),
 `tap:x,y` and `press:x,y` (touches, in window pixels), `wait:300` (300 ms of
-frames), `tree` (the view tree again), `png:file.png` (the current picture):
+frames), `tree` (the view tree again), `png:file.png` (the current picture),
+`type:text` (typed into the focused view), `key:del` and `key:enter`:
 
     ./dexvm --apk example.apk click:btn_1 wait:200 tree png:after.png
 

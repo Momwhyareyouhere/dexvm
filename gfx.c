@@ -303,6 +303,7 @@ static void win_open(uint64_t* args, uint64_t* ret)
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
     SDL_RenderSetLogicalSize(renderer, w, h);      // mouse positions come in phone pixels too
     texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+    SDL_StartTextInput();                          // typed text arrives as SDL_TEXTINPUT (any keyboard layout)
     *ret = texture != NULL;
 }
 
@@ -320,13 +321,45 @@ static void win_present(uint64_t* args, uint64_t* ret)
     SDL_RenderPresent(renderer);
 }
 
+// Typed text waiting to be handed out, as UTF-16 units (one per poll)
+static uint16_t typed[64];
+static int typedCount, typedNext;
+
+// UTF-8 text from SDL into the typed units (a character beyond U+FFFF takes two)
+static void queueText(const char* s)
+{
+    const unsigned char* p = (const unsigned char*)s;
+    typedCount = typedNext = 0;
+    while (*p && typedCount < 62) {
+        uint32_t c;
+        int n;
+        if (*p < 0x80) { c = *p; n = 1; }
+        else if ((*p & 0xe0) == 0xc0) { c = *p & 0x1f; n = 2; }
+        else if ((*p & 0xf0) == 0xe0) { c = *p & 0x0f; n = 3; }
+        else { c = *p & 0x07; n = 4; }
+        for (int i = 1; i < n; i++) {
+            if ((p[i] & 0xc0) != 0x80) { n = i; c = 0xfffd; break; }
+            c = c << 6 | (p[i] & 0x3f);
+        }
+        p += n;
+        if (c >= 0x10000) {
+            c -= 0x10000;
+            typed[typedCount++] = (uint16_t)(0xd800 + (c >> 10));
+            typed[typedCount++] = (uint16_t)(0xdc00 + (c & 0x3ff));
+        } else typed[typedCount++] = (uint16_t)c;
+    }
+}
+
 // WindowSurface.nPoll(): the next input event, or -1. Packed as
-// type << 40 | x << 20 | y; types: 0 quit, 1 press, 2 move (pressed), 3 release
+// type << 40 | x << 20 | y; types: 0 quit, 1 press, 2 move (pressed), 3 release.
+// Type 4: a typed UTF-16 unit in the low bits; 5: an Android key code
+// (67 Backspace, 66 Enter) in the low bits.
 static void win_poll(uint64_t* args, uint64_t* ret)
 {
     (void)args;
     SDL_Event e;
     int64_t r = -1;
+    if (typedNext < typedCount) { *ret = (uint64_t)((int64_t)4 << 40 | typed[typedNext++]); return; }
     while (r < 0 && SDL_PollEvent(&e)) {
         int type = -1, x = 0, y = 0;
         if (e.type == SDL_QUIT) type = 0;
@@ -334,6 +367,12 @@ static void win_poll(uint64_t* args, uint64_t* ret)
         else if (e.type == SDL_MOUSEMOTION && (e.motion.state & SDL_BUTTON_LMASK)) { type = 2; x = e.motion.x; y = e.motion.y; }
         else if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) { type = 3; x = e.button.x; y = e.button.y; }
         else if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE) type = 0;
+        else if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_BACKSPACE) { r = (int64_t)5 << 40 | 67; break; }
+        else if (e.type == SDL_KEYDOWN && (e.key.keysym.sym == SDLK_RETURN || e.key.keysym.sym == SDLK_KP_ENTER)) { r = (int64_t)5 << 40 | 66; break; }
+        else if (e.type == SDL_TEXTINPUT) {
+            queueText(e.text.text);
+            if (typedNext < typedCount) { r = (int64_t)4 << 40 | typed[typedNext++]; break; }
+        }
         else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_EXPOSED) win_present((uint64_t[]){0}, NULL);
         if (type >= 0) {
             if (x < 0) x = 0;

@@ -46,6 +46,24 @@ public final class ViewRoot implements ViewParent {
     }
 
     private long downTime;
+    private View focused;
+
+    /** The view that gets the keyboard (View.requestFocus). */
+    void setFocus(View v) {
+        if (focused == v) return;
+        View old = focused;
+        focused = v;
+        if (old != null) old.setFocusedInternal(false);
+        if (v != null) v.setFocusedInternal(true);
+    }
+    public View getFocusedView() { return focused; }
+
+    /** Typed text from the window (or a test step) for the focused view. */
+    public void dispatchText(String text) { if (focused != null) focused.onTextInput(text); }
+    /** A key that is not text (KeyEvent.KEYCODE_DEL, KEYCODE_ENTER) for the focused view. */
+    public void dispatchKey(int keyCode) {
+        if (focused != null) focused.onKeyDown(keyCode, new KeyEvent(KeyEvent.ACTION_DOWN, keyCode));
+    }
 
     /** A touch from the window (or a test step) at x, y in window pixels. */
     public void dispatchTouch(int action, float x, float y) {
@@ -74,6 +92,7 @@ public final class ViewRoot implements ViewParent {
         if (v.getVisibility() == View.GONE) sb.append(" gone");
         if (v instanceof TextView) sb.append(" \"").append(((TextView) v).getText()).append('"');
         if (v instanceof CompoundButton) sb.append(((CompoundButton) v).isChecked() ? " checked" : " unchecked");
+        if (v.isFocused()) sb.append(" focused");
         if (v.getScaleX() != 1 || v.getScaleY() != 1) sb.append(" scale=").append(v.getScaleX()).append(',').append(v.getScaleY());
         sb.append('\n');
         if (v instanceof ViewGroup) {

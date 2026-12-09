@@ -61,7 +61,8 @@ public final class ActivityThread {
         runFrames(root, canvas, 1000);
 
         // test steps given on the command line: "click:btn_1" clicks the view with that id,
-        // "wait:300" runs 300 ms of frames, "tree" prints the view tree
+        // "wait:300" runs 300 ms of frames, "tree" prints the view tree, "type:hello" types
+        // into the focused view, "key:del" and "key:enter" press those keys
         for (int i = 0; i < args.length; i++) {
             String step = args[i];
             if (step.startsWith("click:")) {
@@ -82,6 +83,12 @@ public final class ActivityThread {
             } else if (step.startsWith("png:")) {         // draws what changed since the last frame first
                 root.doFrame(canvas);
                 System.out.println("png " + step.substring(4) + ": " + canvas.writePng(step.substring(4)));
+            } else if (step.startsWith("type:")) {        // type:text goes to the focused view
+                root.dispatchText(step.substring(5));
+                System.out.println("type " + step.substring(5));
+            } else if (step.equals("key:del") || step.equals("key:enter")) {
+                root.dispatchKey(step.equals("key:del") ? android.view.KeyEvent.KEYCODE_DEL : android.view.KeyEvent.KEYCODE_ENTER);
+                System.out.println(step);
             } else if (step.equals("tree")) {
                 System.out.print(ViewRoot.describe(root.getView()));
             } else throw new IllegalArgumentException("unknown step " + step);
@@ -96,6 +103,15 @@ public final class ActivityThread {
                 int type = (int) (e >> 40);
                 float x = (int) ((e >> 20) & 0xfffff), y = (int) (e & 0xfffff);
                 if (type == WindowSurface.QUIT) return;
+                if (type == WindowSurface.TEXT) {
+                    char unit = (char) (e & 0xffff);
+                    if (Character.isHighSurrogate(unit)) {      // the second half follows at once
+                        long e2 = WindowSurface.poll();
+                        root.dispatchText(String.valueOf(unit) + String.valueOf((char) (e2 & 0xffff)));
+                    } else root.dispatchText(String.valueOf(unit));
+                    continue;
+                }
+                if (type == WindowSurface.KEY) { root.dispatchKey((int) (e & 0xffff)); continue; }
                 if (type == WindowSurface.PRESS) root.dispatchTouch(MotionEvent.ACTION_DOWN, x, y);
                 else if (type == WindowSurface.MOVE) root.dispatchTouch(MotionEvent.ACTION_MOVE, x, y);
                 else if (type == WindowSurface.RELEASE) root.dispatchTouch(MotionEvent.ACTION_UP, x, y);

@@ -680,6 +680,8 @@ static void chr_toLowerCase(uint64_t* args, uint64_t* ret)
     RET_I((c >= 'A' && c <= 'Z') || (c >= 0xc0 && c <= 0xde && c != 0xd7) ? c + 32 : c);
 }
 static void chr_isDigit(uint64_t* args, uint64_t* ret) { RET_I(ARG_I(0) >= '0' && ARG_I(0) <= '9'); }
+static void chr_isHighSurrogate(uint64_t* args, uint64_t* ret) { RET_I(ARG_I(0) >= 0xd800 && ARG_I(0) <= 0xdbff); }
+static void chr_isLowSurrogate(uint64_t* args, uint64_t* ret) { RET_I(ARG_I(0) >= 0xdc00 && ARG_I(0) <= 0xdfff); }
 static void chr_isWhitespace(uint64_t* args, uint64_t* ret) { int32_t c = ARG_I(0); RET_I(c == ' ' || (c >= 9 && c <= 13) || (c >= 0x1c && c <= 0x1f)); }
 
 // Thread.sleep(ms): there is only one thread
@@ -1025,7 +1027,8 @@ void registerJavaLang(void)
     defineNativeClass("Ljava/lang/Boolean;", "Ljava/lang/Object;", 0, boolean, value);
     static const NativeMethodDef character[] = {
         S("digit", "(CI)I", chr_digit), S("toUpperCase", "(C)C", chr_toUpperCase), S("toLowerCase", "(C)C", chr_toLowerCase),
-        S("isDigit", "(C)Z", chr_isDigit), S("isWhitespace", "(C)Z", chr_isWhitespace), END};
+        S("isDigit", "(C)Z", chr_isDigit), S("isWhitespace", "(C)Z", chr_isWhitespace),
+        S("isHighSurrogate", "(C)Z", chr_isHighSurrogate), S("isLowSurrogate", "(C)Z", chr_isLowSurrogate), END};
     defineNativeClass("Ljava/lang/Character;", "Ljava/lang/Object;", 0, character, value);
     static const NativeMethodDef thread[] = {S("sleep", "(J)V", thread_sleep), END};
     defineNativeClass("Ljava/lang/Thread;", "Ljava/lang/Object;", 0, thread, NULL);

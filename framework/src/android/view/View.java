@@ -25,6 +25,7 @@ public class View {
     static final int STATE_PRESSED = 16842919;
     static final int STATE_ENABLED = 16842910;
     static final int STATE_CHECKED = 16842912;
+    static final int STATE_FOCUSED = 16842908;
 
     public interface OnClickListener { void onClick(View v); }
     public interface OnTouchListener { boolean onTouch(View v, MotionEvent event); }
@@ -355,9 +356,10 @@ public class View {
 
     protected int[] onCreateDrawableState(int extraSpace) {
         int n = 0;
-        int[] s = new int[2 + extraSpace];
+        int[] s = new int[3 + extraSpace];
         if (mEnabled) s[n++] = STATE_ENABLED;
         if (mPressed) s[n++] = STATE_PRESSED;
+        if (mFocused) s[n++] = STATE_FOCUSED;
         int[] out = new int[n + extraSpace];
         System.arraycopy(s, 0, out, 0, n);
         return out;
@@ -368,9 +370,54 @@ public class View {
         if (mBackground != null && mBackground.isStateful() && mBackground.setState(getDrawableState())) invalidate();
     }
 
+    // ---- focus and keys: one focused view per window gets the keyboard
+    private boolean mFocusable, mFocused, mFocusPending;
+    public boolean isFocusable() { return mFocusable; }
+    public void setFocusable(boolean f) { mFocusable = f; }
+    public void setFocusableInTouchMode(boolean f) { if (f) mFocusable = true; }
+    public boolean isFocused() { return mFocused; }
+    /** Gives this view the keyboard. Before it is in a window, it waits until it is (a layout's <requestFocus/>). */
+    public boolean requestFocus() {
+        if (!mFocusable || getVisibility() != VISIBLE) return false;
+        ViewRoot root = viewRoot();
+        if (root == null) mFocusPending = true;
+        else root.setFocus(this);
+        return true;
+    }
+    public void clearFocus() {
+        ViewRoot root = viewRoot();
+        if (mFocused && root != null) root.setFocus(null);
+    }
+    private ViewRoot viewRoot() {
+        ViewParent p = mParent;
+        while (p instanceof View) p = ((View) p).mParent;
+        return p instanceof ViewRoot ? (ViewRoot) p : null;
+    }
+    void setFocusedInternal(boolean focused) {
+        if (mFocused == focused) return;
+        mFocused = focused;
+        refreshDrawableState();
+        onFocusChanged(focused, 0, null);
+        invalidate();
+    }
+    protected void onFocusChanged(boolean gainFocus, int direction, Rect previouslyFocusedRect) { }
+    public boolean onKeyDown(int keyCode, KeyEvent event) { return false; }
+    /**
+     * Typed text for the focused view (Android sends it through an
+     * InputConnection; this framework calls the view directly).
+     */
+    public boolean onTextInput(String text) { return false; }
+
     // ---- window
     public boolean isAttachedToWindow() { return mAttached; }
-    void dispatchAttachedToWindow() { mAttached = true; onAttachedToWindow(); }
+    void dispatchAttachedToWindow() {
+        mAttached = true;
+        onAttachedToWindow();
+        if (mFocusPending) {
+            mFocusPending = false;
+            requestFocus();
+        }
+    }
     void dispatchDetachedFromWindow() { onDetachedFromWindow(); mAttached = false; }
     protected void onAttachedToWindow() { }
     protected void onDetachedFromWindow() { }

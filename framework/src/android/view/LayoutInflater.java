@@ -41,6 +41,11 @@ public class LayoutInflater {
         while ((t = x.next()) != BinaryXml.END_DOCUMENT) {
             if (t == BinaryXml.END_TAG && x.getDepth() < depth) return;
             if (t != BinaryXml.START_TAG) continue;
+            if (x.getName().equals("requestFocus")) {     // <requestFocus/>: the parent gets the keyboard
+                parent.requestFocus();
+                skipTag(x);
+                continue;
+            }
             if (!(parent instanceof ViewGroup)) throw new InflateException(parent.getClass().getName() + " cannot have children");
             ViewGroup group = (ViewGroup) parent;
             View child = createViewFromTag(x.getName(), x);
@@ -48,6 +53,13 @@ public class LayoutInflater {
             inflateChildren(x, child);
             group.addView(child, params);
         }
+    }
+
+    private static void skipTag(BinaryXml x) {
+        int depth = x.getDepth();
+        int t;
+        while ((t = x.next()) != BinaryXml.END_DOCUMENT)
+            if (t == BinaryXml.END_TAG && x.getDepth() < depth) return;
     }
 
     private View createViewFromTag(String name, AttributeSet attrs) {
