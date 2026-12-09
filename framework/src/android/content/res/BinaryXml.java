@@ -8,7 +8,8 @@ import android.util.TypedValue;
  * manifest. Walk it with next(); while on a start tag, it is that element's
  * AttributeSet.
  */
-public final class BinaryXml implements AttributeSet {
+public final class BinaryXml implements XmlResourceParser {
+    public static final int START_DOCUMENT = 0;
     public static final int END_DOCUMENT = 1;
     public static final int START_TAG = 2;
     public static final int END_TAG = 3;
@@ -23,6 +24,7 @@ public final class BinaryXml implements AttributeSet {
     private int element = -1;                    // where its attributes start
     private int attrSize, attrCount;
     private String name;
+    private int event = START_DOCUMENT;
 
     public BinaryXml(byte[] data) {
         b = data;
@@ -32,6 +34,7 @@ public final class BinaryXml implements AttributeSet {
 
     /** Moves to the next start tag, end tag or the end of the document. */
     public int next() {
+        if (event == END_TAG) depth--;                    // leaving the element that just ended
         while (pos < b.length) {
             int type = Chunks.u16(b, pos), header = Chunks.u16(b, pos + 2), size = Chunks.u32(b, pos + 4);
             int at = pos;
@@ -48,16 +51,63 @@ public final class BinaryXml implements AttributeSet {
                 attrCount = Chunks.u16(b, ext + 12);
                 element = ext + attrStart;
                 depth++;
-                return START_TAG;
+                return event = START_TAG;
             } else if (type == 0x0103) {                   // end of an element
                 name = str(Chunks.u32(b, at + header + 4));
                 attrCount = 0;
-                depth--;
-                return END_TAG;
+                return event = END_TAG;                   // depth drops on the next call, as in Android
             }
         }
-        return END_DOCUMENT;
+        return event = END_DOCUMENT;
     }
+
+    // XmlPullParser: this reader skips text, so only tags and the end come as events
+    public int getEventType() { return event; }
+    public int nextTag() { return next(); }
+    public String getNamespace() { return ""; }
+    public String getText() { return null; }
+    public String getPositionDescription() { return "binary XML, element " + name + " at depth " + depth; }
+    public boolean isEmptyElementTag() { return false; }
+    public void require(int type, String namespace, String name) throws org.xmlpull.v1.XmlPullParserException {
+        if (type != event || (name != null && !name.equals(this.name)))
+            throw new org.xmlpull.v1.XmlPullParserException("expected " + name + " (event " + type + "), at " + this.name + " (event " + event + ")");
+    }
+    public void close() { }
+
+    // AttributeSet's typed getters
+    public int getAttributeResourceValue(int i, int def) {
+        return getAttributeType(i) == TypedValue.TYPE_REFERENCE ? getAttributeData(i) : def;
+    }
+    public int getAttributeResourceValue(String ns, String attr, int def) {
+        int i = indexOf(ns, attr);
+        return i < 0 ? def : getAttributeResourceValue(i, def);
+    }
+    private boolean isIntType(int i) { int t = getAttributeType(i); return t >= TypedValue.TYPE_FIRST_INT && t <= TypedValue.TYPE_LAST_INT; }
+    public int getAttributeIntValue(int i, int def) { return isIntType(i) ? getAttributeData(i) : def; }
+    public int getAttributeIntValue(String ns, String attr, int def) {
+        int i = indexOf(ns, attr);
+        return i < 0 ? def : getAttributeIntValue(i, def);
+    }
+    public int getAttributeUnsignedIntValue(String ns, String attr, int def) { return getAttributeIntValue(ns, attr, def); }
+    public boolean getAttributeBooleanValue(int i, boolean def) { return isIntType(i) ? getAttributeData(i) != 0 : def; }
+    public boolean getAttributeBooleanValue(String ns, String attr, boolean def) {
+        int i = indexOf(ns, attr);
+        return i < 0 ? def : getAttributeBooleanValue(i, def);
+    }
+    public float getAttributeFloatValue(String ns, String attr, float def) {
+        int i = indexOf(ns, attr);
+        return i >= 0 && getAttributeType(i) == TypedValue.TYPE_FLOAT ? Float.intBitsToFloat(getAttributeData(i)) : def;
+    }
+    public String getIdAttribute() { return getAttributeValue(null, "id"); }
+    public int getIdAttributeResourceValue(int def) { return getAttributeResourceValue(ANDROID, "id", def); }
+    public int getStyleAttribute() {
+        for (int i = 0; i < attrCount; i++) {
+            String ns = getAttributeNamespace(i);
+            if ("style".equals(getAttributeName(i)) && (ns == null || ns.isEmpty())) return getAttributeData(i);
+        }
+        return 0;
+    }
+    public String getClassAttribute() { return getAttributeValue(null, "class"); }
 
     public String getName() { return name; }
     public int getDepth() { return depth; }

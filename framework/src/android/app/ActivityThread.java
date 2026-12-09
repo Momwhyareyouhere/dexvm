@@ -26,6 +26,7 @@ public final class ActivityThread {
         String launcher = findLauncher(new BinaryXml(manifest));
         if (launcher == null) throw new IllegalStateException("The manifest names no launcher activity");
         System.out.println("starting " + launcher);
+        android.content.Context.setPackage(packageOf(new BinaryXml(manifest)));
 
         DisplayMetrics metrics = new DisplayMetrics();
         metrics.widthPixels = WIDTH;
@@ -38,15 +39,17 @@ public final class ActivityThread {
         Object o = newInstance(launcher);
         if (!(o instanceof Activity)) throw new IllegalStateException(launcher + " is not an Activity this framework can start");
         Activity activity = (Activity) o;
-        FrameLayout content = new FrameLayout(activity);
-        content.setId(0x01020002);                 // android.R.id.content
-        content.setBackgroundColor(0xfff3f3f3);    // Holo Light's window background
-        activity.attach(resources, content);
-        ViewRoot root = new ViewRoot(content, WIDTH, HEIGHT);
+        activity.attach(resources, findTheme(launcher));
+        activity.setTitle(activityLabel(resources, launcher));
+        android.view.View decor = activity.getWindow().getDecorView();
+        decor.setBackground(windowBackground(activity));
+        ViewRoot root = new ViewRoot(decor, WIDTH, HEIGHT);
 
         activity.onCreate(null);
         activity.onStart();
+        activity.onPostCreate(null);
         activity.onResume();
+        activity.onPostResume();
 
         Canvas canvas = new Canvas(WIDTH, HEIGHT);
         root.doFrame(canvas);
@@ -125,6 +128,27 @@ public final class ActivityThread {
     }
 
     /** The app's name from the manifest (application android:label). */
+    /** The launcher activity's android:label, else the application's (Android's title rule). */
+    private static String activityLabel(Resources res, String launcher) {
+        BinaryXml x = new BinaryXml(AssetManager.readFile("AndroidManifest.xml"));
+        String pkg = "";
+        int t;
+        while ((t = x.next()) != BinaryXml.END_DOCUMENT) {
+            if (t != BinaryXml.START_TAG) continue;
+            if (x.getName().equals("manifest")) pkg = x.getAttributeValue(null, "package");
+            if (!x.getName().equals("activity")) continue;
+            String name = x.getAttributeValue(BinaryXml.ANDROID, "name");
+            if (name.startsWith(".")) name = pkg + name;
+            else if (name.indexOf('.') < 0) name = pkg + "." + name;
+            if (!name.equals(launcher)) continue;
+            int a = x.indexOf(BinaryXml.ANDROID, "label");
+            if (a < 0) break;
+            if (x.getAttributeType(a) == android.util.TypedValue.TYPE_REFERENCE) return res.getString(x.getAttributeData(a));
+            return x.getAttributeValue(a);
+        }
+        return appLabel(res);
+    }
+
     private static String appLabel(Resources res) {
         BinaryXml x = new BinaryXml(AssetManager.readFile("AndroidManifest.xml"));
         int t;
@@ -157,6 +181,44 @@ public final class ActivityThread {
             }
         }
         return null;
+    }
+
+    /** The theme's android:windowBackground, else Holo Light's light gray. */
+    private static android.graphics.drawable.Drawable windowBackground(Activity a) {
+        android.content.res.TypedArray t = a.obtainStyledAttributes(new int[] {0x01010054});   // android:windowBackground
+        android.graphics.drawable.Drawable d = null;
+        try { d = t.getDrawable(0); } catch (RuntimeException e) { }
+        t.recycle();
+        return d != null ? d : new android.graphics.drawable.ColorDrawable(0xfff3f3f3);
+    }
+
+    /** The launcher activity's android:theme, else the application's (0: none). */
+    private static int findTheme(String launcher) {
+        BinaryXml x = new BinaryXml(AssetManager.readFile("AndroidManifest.xml"));
+        String pkg = "";
+        int appTheme = 0, t;
+        while ((t = x.next()) != BinaryXml.END_DOCUMENT) {
+            if (t != BinaryXml.START_TAG) continue;
+            String tag = x.getName();
+            int a = x.indexOf(BinaryXml.ANDROID, "theme");
+            int theme = a >= 0 && x.getAttributeType(a) == android.util.TypedValue.TYPE_REFERENCE ? x.getAttributeData(a) : 0;
+            if (tag.equals("manifest")) pkg = x.getAttributeValue(null, "package");
+            else if (tag.equals("application")) appTheme = theme;
+            else if (tag.equals("activity") && theme != 0) {
+                String name = x.getAttributeValue(BinaryXml.ANDROID, "name");
+                if (name.startsWith(".")) name = pkg + name;
+                else if (name.indexOf('.') < 0) name = pkg + "." + name;
+                if (name.equals(launcher)) return theme;
+            }
+        }
+        return appTheme;
+    }
+
+    private static String packageOf(BinaryXml x) {
+        int t;
+        while ((t = x.next()) != BinaryXml.END_DOCUMENT)
+            if (t == BinaryXml.START_TAG && x.getName().equals("manifest")) return x.getAttributeValue(null, "package");
+        return "";
     }
 
     /** The activity whose intent filter has the MAIN action. */

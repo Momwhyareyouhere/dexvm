@@ -124,6 +124,42 @@ static Object* stringOfBool(int z) { return newString(z ? "true" : "false"); }
 
 static void obj_init(uint64_t* args, uint64_t* ret) { (void)args; (void)ret; }
 static void obj_getClass(uint64_t* args, uint64_t* ret) { RET_O(classMirror(ARG_O(0)->cls)); }
+
+// Class.getDeclaredField / getDeclaredMethod / getMethod: reflection on fields and
+// methods is not there yet, so they are reported missing (apps that probe
+// private framework fields catch this and carry on)
+static void cls_noSuchField(uint64_t* args, uint64_t* ret)
+{
+    (void)ret;
+    char* name = ARG_O(1) ? stringToUtf8(ARG_O(1)) : NULL;
+    throwNew("Ljava/lang/NoSuchFieldException;", name);
+    free(name);
+}
+static void cls_noSuchMethod(uint64_t* args, uint64_t* ret)
+{
+    (void)ret;
+    char* name = ARG_O(1) ? stringToUtf8(ARG_O(1)) : NULL;
+    throwNew("Ljava/lang/NoSuchMethodException;", name);
+    free(name);
+}
+
+// Class.forName("a.b.C"): the class, or ClassNotFoundException if no dex file has it
+static void cls_forName(uint64_t* args, uint64_t* ret)
+{
+    Object* nameObj = ARG_O(0);
+    if (!nullCheck(nameObj, "Class.forName")) return;
+    char* name = stringToUtf8(nameObj);
+    size_t n = strlen(name);
+    char* desc = malloc(n + 3);
+    if (name[0] == '[') strcpy(desc, name);
+    else snprintf(desc, n + 3, "L%s;", name);
+    for (char* p = desc; *p; p++) if (*p == '.') *p = '/';
+    Class* c = findClass(desc);
+    if (c) RET_O(classMirror(c));
+    else throwNew("Ljava/lang/ClassNotFoundException;", name);
+    free(desc);
+    free(name);
+}
 static void obj_hashCode(uint64_t* args, uint64_t* ret) { RET_I((int32_t)((uintptr_t)ARG_O(0) >> 4)); }
 static void obj_equals(uint64_t* args, uint64_t* ret) { RET_I(ARG_O(0) == ARG_O(1)); }
 static void obj_toString(uint64_t* args, uint64_t* ret)
@@ -220,6 +256,36 @@ static void cls_getName(uint64_t* args, uint64_t* ret)
     RET_O(newString(n));
     free(n);
 }
+static void cls_desiredAssertionStatus(uint64_t* args, uint64_t* ret) { (void)args; RET_I(0); }
+
+static void cls_getComponentType(uint64_t* args, uint64_t* ret)
+{
+    Class* c = mirrorClass(ARG_O(0));
+    RET_O(c->component ? classMirror(c->component) : NULL);
+}
+
+static void cls_isArray(uint64_t* args, uint64_t* ret) { RET_I(mirrorClass(ARG_O(0))->component != NULL); }
+static void cls_isInterface(uint64_t* args, uint64_t* ret) { RET_I(mirrorClass(ARG_O(0))->isInterface != 0); }
+
+static void cls_getSuperclass(uint64_t* args, uint64_t* ret)
+{
+    Class* c = mirrorClass(ARG_O(0));
+    RET_O(c->super && !c->isInterface ? classMirror(c->super) : NULL);
+}
+
+static void cls_isAssignableFrom(uint64_t* args, uint64_t* ret)
+{
+    Object* other = ARG_O(1);
+    if (!other) { throwNew("Ljava/lang/NullPointerException;", "isAssignableFrom(null)"); return; }
+    RET_I(isSubclass(mirrorClass(other), mirrorClass(ARG_O(0))));
+}
+
+static void cls_isInstance(uint64_t* args, uint64_t* ret)
+{
+    Object* o = ARG_O(1);
+    RET_I(o != NULL && instanceOf(o, mirrorClass(ARG_O(0))));
+}
+
 static void cls_getSimpleName(uint64_t* args, uint64_t* ret)
 {
     char* n = javaName(mirrorClass(ARG_O(0))->name);
@@ -371,6 +437,87 @@ static void str_startsWith(uint64_t* args, uint64_t* ret)
     if (!nullCheck((Object*)t, "String.startsWith")) return;
     RET_I(t->length <= s->length && memcmp(s->chars, t->chars, 2 * (size_t)t->length) == 0);
 }
+static int isJavaSpace(uint16_t c) { return c <= ' '; }   // what String.trim removes
+static void str_trim(uint64_t* args, uint64_t* ret)
+{
+    StringObject* s = STR(ARG_O(0));
+    int32_t b = 0, e = s->length;
+    while (b < e && isJavaSpace(s->chars[b])) b++;
+    while (e > b && isJavaSpace(s->chars[e - 1])) e--;
+    if (b == 0 && e == s->length) { RET_O(ARG_O(0)); return; }
+    RET_O(newStringUtf16(s->chars + b, e - b));
+}
+static int32_t lastIndexOfChars(StringObject* s, const uint16_t* t, int32_t n, int32_t from)
+{
+    if (from > s->length - n) from = s->length - n;
+    for (int32_t i = from; i >= 0; i--)
+        if (memcmp(s->chars + i, t, 2 * (size_t)n) == 0) return i;
+    return -1;
+}
+static void str_lastIndexOfChar(uint64_t* args, uint64_t* ret)
+{
+    StringObject* s = STR(ARG_O(0));
+    uint16_t c = (uint16_t)ARG_I(1);
+    RET_I(lastIndexOfChars(s, &c, 1, s->length - 1));
+}
+static void str_lastIndexOfString(uint64_t* args, uint64_t* ret)
+{
+    StringObject *s = STR(ARG_O(0)), *t = STR(ARG_O(1));
+    if (!nullCheck((Object*)t, "String.lastIndexOf")) return;
+    RET_I(lastIndexOfChars(s, t->chars, t->length, s->length));
+}
+static void str_contains(uint64_t* args, uint64_t* ret)
+{
+    StringObject* s = STR(ARG_O(0));
+    Object* o = ARG_O(1);
+    if (!nullCheck(o, "String.contains")) return;
+    if (o->cls != requireClass("Ljava/lang/String;")) vmFail("not implemented: String.contains with a %s", o->cls->name);
+    StringObject* t = STR(o);
+    int32_t found = 0;
+    for (int32_t i = 0; i + t->length <= s->length && !found; i++)
+        found = memcmp(s->chars + i, t->chars, 2 * (size_t)t->length) == 0;
+    RET_I(found);
+}
+static void str_replaceChar(uint64_t* args, uint64_t* ret)
+{
+    StringObject* s = STR(ARG_O(0));
+    uint16_t from = (uint16_t)ARG_I(1), to = (uint16_t)ARG_I(2);
+    uint16_t* c = malloc(2 * (size_t)s->length + 2);
+    for (int32_t i = 0; i < s->length; i++) c[i] = s->chars[i] == from ? to : s->chars[i];
+    RET_O(newStringUtf16(c, s->length));
+    free(c);
+}
+static uint16_t lowerChar(uint16_t c) { return (c >= 'A' && c <= 'Z') || (c >= 0xc0 && c <= 0xde && c != 0xd7) ? c + 32 : c; }
+static uint16_t upperChar(uint16_t c) { return (c >= 'a' && c <= 'z') || (c >= 0xe0 && c <= 0xfe && c != 0xf7) ? c - 32 : c; }
+static void str_caseMap(uint64_t* args, uint64_t* ret, uint16_t (*map)(uint16_t))
+{
+    StringObject* s = STR(ARG_O(0));
+    uint16_t* c = malloc(2 * (size_t)s->length + 2);
+    for (int32_t i = 0; i < s->length; i++) c[i] = map(s->chars[i]);
+    RET_O(newStringUtf16(c, s->length));
+    free(c);
+}
+static void str_toLowerCase(uint64_t* args, uint64_t* ret) { str_caseMap(args, ret, lowerChar); }
+static void str_toUpperCase(uint64_t* args, uint64_t* ret) { str_caseMap(args, ret, upperChar); }
+static void str_equalsIgnoreCase(uint64_t* args, uint64_t* ret)
+{
+    StringObject* s = STR(ARG_O(0));
+    Object* o = ARG_O(1);
+    if (!o || o->cls != s->cls) { RET_I(0); return; }
+    StringObject* t = STR(o);
+    if (t->length != s->length) { RET_I(0); return; }
+    for (int32_t i = 0; i < s->length; i++)
+        if (lowerChar(s->chars[i]) != lowerChar(t->chars[i])) { RET_I(0); return; }
+    RET_I(1);
+}
+static void str_startsWithAt(uint64_t* args, uint64_t* ret)
+{
+    StringObject *s = STR(ARG_O(0)), *t = STR(ARG_O(1));
+    int32_t at = ARG_I(2);
+    if (!nullCheck((Object*)t, "String.startsWith")) return;
+    RET_I(at >= 0 && at + t->length <= s->length && memcmp(s->chars + at, t->chars, 2 * (size_t)t->length) == 0);
+}
+
 static void str_endsWith(uint64_t* args, uint64_t* ret)
 {
     StringObject *s = STR(ARG_O(0)), *t = STR(ARG_O(1));
@@ -572,6 +719,45 @@ static void flt_floatToIntBits(uint64_t* args, uint64_t* ret)
 static void flt_floatToRawIntBits(uint64_t* args, uint64_t* ret) { RET_I((int32_t)(uint32_t)args[0]); }
 static void flt_intBitsToFloat(uint64_t* args, uint64_t* ret) { *ret = (uint32_t)args[0]; }
 static void flt_isNaN(uint64_t* args, uint64_t* ret) { RET_I(isnan(ARG_F(0))); }
+
+// Float.parseFloat / Double.parseDouble: leading and trailing blanks are allowed,
+// as in Java; anything else that is not a number throws NumberFormatException
+static int parseJavaDouble(Object* str, double* out)
+{
+    char* u = str ? stringToUtf8(str) : NULL;
+    char* p = u;
+    while (p && *p && (unsigned char)*p <= ' ') p++;
+    char* end = NULL;
+    double v = p && *p ? strtod(p, &end) : 0;
+    if (end) {
+        if (*end == 'f' || *end == 'F' || *end == 'd' || *end == 'D') end++;
+        while (*end && (unsigned char)*end <= ' ') end++;
+    }
+    int ok = p && *p && end && end != p && !*end;
+    if (!ok) {
+        char msg[256];
+        snprintf(msg, sizeof msg, str ? "For input string: \"%s\"" : "null", u ? u : "");
+        throwNew(str ? "Ljava/lang/NumberFormatException;" : "Ljava/lang/NullPointerException;", msg);
+    }
+    free(u);
+    *out = v;
+    return ok;
+}
+static void flt_parseFloat(uint64_t* args, uint64_t* ret)
+{
+    double v;
+    if (!parseJavaDouble(ARG_O(0), &v)) return;
+    float f = (float)v;
+    uint32_t bits;
+    memcpy(&bits, &f, 4);
+    *ret = bits;
+}
+static void dbl_parseDouble(uint64_t* args, uint64_t* ret)
+{
+    double v;
+    if (!parseJavaDouble(ARG_O(0), &v)) return;
+    memcpy(ret, &v, 8);
+}
 static void flt_toString(uint64_t* args, uint64_t* ret) { RET_O(stringOfFloat(ARG_F(0))); }
 static void flt_compare(uint64_t* args, uint64_t* ret)
 {
@@ -635,6 +821,17 @@ static Object* box(const char* cls, uint64_t v)
 }
 static uint64_t unbox(Object* o) { return o->slots[findField(o->cls, "value", 0)->slot]; }
 static void int_valueOf(uint64_t* args, uint64_t* ret) { RET_O(box("Ljava/lang/Integer;", (uint32_t)args[0])); }
+
+// Integer's bit functions
+static void int_highestOneBit(uint64_t* args, uint64_t* ret) { uint32_t v = (uint32_t)args[0]; RET_I(v ? (int32_t)(1u << (31 - __builtin_clz(v))) : 0); }
+static void int_lowestOneBit(uint64_t* args, uint64_t* ret) { uint32_t v = (uint32_t)args[0]; RET_I((int32_t)(v & -v)); }
+static void int_numberOfLeadingZeros(uint64_t* args, uint64_t* ret) { uint32_t v = (uint32_t)args[0]; RET_I(v ? __builtin_clz(v) : 32); }
+static void int_numberOfTrailingZeros(uint64_t* args, uint64_t* ret) { uint32_t v = (uint32_t)args[0]; RET_I(v ? __builtin_ctz(v) : 32); }
+static void int_bitCount(uint64_t* args, uint64_t* ret) { RET_I(__builtin_popcount((uint32_t)args[0])); }
+static void int_rotateLeft(uint64_t* args, uint64_t* ret) { uint32_t v = (uint32_t)args[0], d = (uint32_t)args[1] & 31; RET_I((int32_t)(d ? (v << d) | (v >> (32 - d)) : v)); }
+static void int_rotateRight(uint64_t* args, uint64_t* ret) { uint32_t v = (uint32_t)args[0], d = (uint32_t)args[1] & 31; RET_I((int32_t)(d ? (v >> d) | (v << (32 - d)) : v)); }
+static void int_signum(uint64_t* args, uint64_t* ret) { int32_t v = ARG_I(0); RET_I((v > 0) - (v < 0)); }
+static void int_compare(uint64_t* args, uint64_t* ret) { int32_t a = ARG_I(0), b = ARG_I(1); RET_I((a > b) - (a < b)); }
 static void int_intValue(uint64_t* args, uint64_t* ret) { *ret = (uint32_t)unbox(ARG_O(0)); }
 static void int_hashCode(uint64_t* args, uint64_t* ret) { *ret = (uint32_t)unbox(ARG_O(0)); }
 static void int_equals(uint64_t* args, uint64_t* ret)
@@ -693,6 +890,12 @@ static void thread_sleep(uint64_t* args, uint64_t* ret)
     struct timespec t = {(time_t)(ms / 1000), (long)(ms % 1000) * 1000000};
     while (nanosleep(&t, &t) != 0) { }
 }
+
+// Thread.get/setDefaultUncaughtExceptionHandler: kept, never called (an
+// uncaught exception ends dexvm)
+static Object* defaultHandler;
+static void thread_getDefaultHandler(uint64_t* args, uint64_t* ret) { (void)args; RET_O(defaultHandler); }
+static void thread_setDefaultHandler(uint64_t* args, uint64_t* ret) { (void)ret; defaultHandler = ARG_O(0); }
 
 // ------------------------------------------------------------ exceptions
 
@@ -773,6 +976,25 @@ static void al_addAt(uint64_t* args, uint64_t* ret)
     if (listIndexOk(l, ARG_I(1), 1)) listAdd(l, ARG_I(1), ARG_O(2));
 }
 static void al_get(uint64_t* args, uint64_t* ret) { List* l = list(ARG_O(0)); if (listIndexOk(l, ARG_I(1), 0)) RET_O(l->items[ARG_I(1)]); }
+// toArray(): an Object[]; toArray(a): a if the items fit, else a new array of a's type
+static void al_toArray(uint64_t* args, uint64_t* ret)
+{
+    List* l = list(ARG_O(0));
+    ArrayObject* a = newArray(requireClass("[Ljava/lang/Object;"), l->size);
+    memcpy(a->data, l->items, sizeof(Object*) * (size_t)l->size);
+    RET_O(a);
+}
+static void al_toArrayTyped(uint64_t* args, uint64_t* ret)
+{
+    List* l = list(ARG_O(0));
+    ArrayObject* a = (ArrayObject*)ARG_O(1);
+    if (!nullCheck((Object*)a, "ArrayList.toArray")) return;
+    if (a->length < l->size) a = newArray(a->cls, l->size);
+    memcpy(a->data, l->items, sizeof(Object*) * (size_t)l->size);
+    if (a->length > l->size) ((Object**)a->data)[l->size] = NULL;
+    RET_O(a);
+}
+
 static void al_set(uint64_t* args, uint64_t* ret)
 {
     List* l = list(ARG_O(0));
@@ -914,12 +1136,25 @@ void registerJavaLang(void)
     static const NativeMethodDef klass[] = {
         V("getName", "()Ljava/lang/String;", cls_getName), V("getSimpleName", "()Ljava/lang/String;", cls_getSimpleName),
         V("getClassLoader", "()Ljava/lang/ClassLoader;", cls_getClassLoader),
-        V("toString", "()Ljava/lang/String;", cls_toString), END};
+        S("forName", "(Ljava/lang/String;)Ljava/lang/Class;", cls_forName),
+        V("getDeclaredField", "(Ljava/lang/String;)Ljava/lang/reflect/Field;", cls_noSuchField),
+        V("getField", "(Ljava/lang/String;)Ljava/lang/reflect/Field;", cls_noSuchField),
+        V("getDeclaredMethod", "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;", cls_noSuchMethod),
+        V("getMethod", "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;", cls_noSuchMethod),
+        S("forName", "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;", cls_forName),
+        V("toString", "()Ljava/lang/String;", cls_toString),
+        V("desiredAssertionStatus", "()Z", cls_desiredAssertionStatus),
+        V("isAssignableFrom", "(Ljava/lang/Class;)Z", cls_isAssignableFrom),
+        V("isInstance", "(Ljava/lang/Object;)Z", cls_isInstance),
+        V("getComponentType", "()Ljava/lang/Class;", cls_getComponentType),
+        V("isArray", "()Z", cls_isArray), V("isInterface", "()Z", cls_isInterface),
+        V("getSuperclass", "()Ljava/lang/Class;", cls_getSuperclass), END};
     defineNativeClass("Ljava/lang/Class;", "Ljava/lang/Object;", sizeof(Class*), klass, NULL);
     defineNativeClass("Ljava/lang/ClassLoader;", "Ljava/lang/Object;", 0, NULL, NULL);
     nativeInterface("Ljava/lang/CharSequence;");
     nativeInterface("Ljava/lang/Comparable;");
     nativeInterface("Ljava/lang/Runnable;");
+    nativeInterface("Ljava/lang/Thread$UncaughtExceptionHandler;");
     nativeInterface("Ljava/lang/Cloneable;");
     nativeInterface("Ljava/io/Serializable;");
 
@@ -931,6 +1166,14 @@ void registerJavaLang(void)
     static const NativeFieldDef enumFields[] = {{"name", "Ljava/lang/String;", 0}, {"ordinal", "I", 0}, {NULL, NULL, 0}};
 
     static const NativeMethodDef string[] = {
+        V("trim", "()Ljava/lang/String;", str_trim), V("lastIndexOf", "(I)I", str_lastIndexOfChar),
+        V("lastIndexOf", "(Ljava/lang/String;)I", str_lastIndexOfString), V("contains", "(Ljava/lang/CharSequence;)Z", str_contains),
+        V("replace", "(CC)Ljava/lang/String;", str_replaceChar), V("toLowerCase", "()Ljava/lang/String;", str_toLowerCase),
+        V("toUpperCase", "()Ljava/lang/String;", str_toUpperCase), V("equalsIgnoreCase", "(Ljava/lang/String;)Z", str_equalsIgnoreCase),
+        // the Locale is not used: case mapping here is the same for every language
+        V("toUpperCase", "(Ljava/util/Locale;)Ljava/lang/String;", str_toUpperCase),
+        V("toLowerCase", "(Ljava/util/Locale;)Ljava/lang/String;", str_toLowerCase),
+        V("startsWith", "(Ljava/lang/String;I)Z", str_startsWithAt),
         V("<init>", "()V", str_init), V("<init>", "(Ljava/lang/String;)V", str_initString), V("<init>", "([C)V", str_initChars), V("<init>", "([CII)V", str_initCharsRange),
         V("length", "()I", str_length), V("isEmpty", "()Z", str_isEmpty), V("charAt", "(I)C", str_charAt),
         V("equals", "(Ljava/lang/Object;)Z", str_equals), V("hashCode", "()I", str_hashCode),
@@ -998,6 +1241,10 @@ void registerJavaLang(void)
         S("toHexString", "(I)Ljava/lang/String;", int_toHexString), S("toBinaryString", "(I)Ljava/lang/String;", int_toBinaryString),
         S("toString", "(I)Ljava/lang/String;", int_toString), S("parseInt", "(Ljava/lang/String;)I", int_parseInt),
         S("valueOf", "(I)Ljava/lang/Integer;", int_valueOf), V("intValue", "()I", int_intValue),
+        S("highestOneBit", "(I)I", int_highestOneBit), S("lowestOneBit", "(I)I", int_lowestOneBit),
+        S("numberOfLeadingZeros", "(I)I", int_numberOfLeadingZeros), S("numberOfTrailingZeros", "(I)I", int_numberOfTrailingZeros),
+        S("bitCount", "(I)I", int_bitCount), S("rotateLeft", "(II)I", int_rotateLeft), S("rotateRight", "(II)I", int_rotateRight),
+        S("signum", "(I)I", int_signum), S("compare", "(II)I", int_compare),
         V("hashCode", "()I", int_hashCode), V("equals", "(Ljava/lang/Object;)Z", int_equals),
         V("toString", "()Ljava/lang/String;", int_boxToString), END};
     defineNativeClass("Ljava/lang/Integer;", "Ljava/lang/Number;", 0, integer, value);
@@ -1011,6 +1258,7 @@ void registerJavaLang(void)
     static const NativeMethodDef flt[] = {
         S("floatToIntBits", "(F)I", flt_floatToIntBits), S("floatToRawIntBits", "(F)I", flt_floatToRawIntBits),
         S("intBitsToFloat", "(I)F", flt_intBitsToFloat), S("isNaN", "(F)Z", flt_isNaN),
+        S("parseFloat", "(Ljava/lang/String;)F", flt_parseFloat),
         S("toString", "(F)Ljava/lang/String;", flt_toString), S("compare", "(FF)I", flt_compare),
         S("valueOf", "(F)Ljava/lang/Float;", flt_valueOf), V("floatValue", "()F", flt_floatValue),
         V("toString", "()Ljava/lang/String;", flt_boxToString), END};
@@ -1018,6 +1266,7 @@ void registerJavaLang(void)
     static const NativeMethodDef dbl[] = {
         S("doubleToLongBits", "(D)J", dbl_doubleToLongBits), S("doubleToRawLongBits", "(D)J", dbl_doubleToRawLongBits),
         S("longBitsToDouble", "(J)D", dbl_longBitsToDouble), S("isNaN", "(D)Z", dbl_isNaN),
+        S("parseDouble", "(Ljava/lang/String;)D", dbl_parseDouble),
         S("toString", "(D)Ljava/lang/String;", dbl_toString), END};
     defineNativeClass("Ljava/lang/Double;", "Ljava/lang/Number;", 0, dbl, NULL);
     static const NativeMethodDef boolean[] = {
@@ -1030,7 +1279,9 @@ void registerJavaLang(void)
         S("isDigit", "(C)Z", chr_isDigit), S("isWhitespace", "(C)Z", chr_isWhitespace),
         S("isHighSurrogate", "(C)Z", chr_isHighSurrogate), S("isLowSurrogate", "(C)Z", chr_isLowSurrogate), END};
     defineNativeClass("Ljava/lang/Character;", "Ljava/lang/Object;", 0, character, value);
-    static const NativeMethodDef thread[] = {S("sleep", "(J)V", thread_sleep), END};
+    static const NativeMethodDef thread[] = {S("sleep", "(J)V", thread_sleep),
+        S("getDefaultUncaughtExceptionHandler", "()Ljava/lang/Thread$UncaughtExceptionHandler;", thread_getDefaultHandler),
+        S("setDefaultUncaughtExceptionHandler", "(Ljava/lang/Thread$UncaughtExceptionHandler;)V", thread_setDefaultHandler), END};
     defineNativeClass("Ljava/lang/Thread;", "Ljava/lang/Object;", 0, thread, NULL);
     defineNativeClass("Ljava/lang/Byte;", "Ljava/lang/Number;", 0, NULL, value);
     defineNativeClass("Ljava/lang/Short;", "Ljava/lang/Number;", 0, NULL, value);
@@ -1080,6 +1331,10 @@ void registerJavaLang(void)
         {"Ljava/lang/ArrayStoreException;", "Ljava/lang/RuntimeException;"},
         {"Ljava/lang/IllegalArgumentException;", "Ljava/lang/RuntimeException;"},
         {"Ljava/lang/NumberFormatException;", "Ljava/lang/IllegalArgumentException;"},
+        {"Ljava/lang/ReflectiveOperationException;", "Ljava/lang/Exception;"},
+        {"Ljava/lang/ClassNotFoundException;", "Ljava/lang/ReflectiveOperationException;"},
+        {"Ljava/lang/NoSuchFieldException;", "Ljava/lang/ReflectiveOperationException;"},
+        {"Ljava/lang/NoSuchMethodException;", "Ljava/lang/ReflectiveOperationException;"},
         {"Ljava/lang/IllegalStateException;", "Ljava/lang/RuntimeException;"},
         {"Ljava/lang/UnsupportedOperationException;", "Ljava/lang/RuntimeException;"},
         {"Ljava/lang/CloneNotSupportedException;", "Ljava/lang/Exception;"},
@@ -1104,6 +1359,7 @@ void registerJavaLang(void)
         V("<init>", "()V", al_init), V("<init>", "(I)V", al_init),
         V("add", "(Ljava/lang/Object;)Z", al_add), V("add", "(ILjava/lang/Object;)V", al_addAt),
         V("get", "(I)Ljava/lang/Object;", al_get), V("set", "(ILjava/lang/Object;)Ljava/lang/Object;", al_set),
+        V("toArray", "()[Ljava/lang/Object;", al_toArray), V("toArray", "([Ljava/lang/Object;)[Ljava/lang/Object;", al_toArrayTyped),
         V("remove", "(I)Ljava/lang/Object;", al_removeAt), V("size", "()I", al_size), V("isEmpty", "()Z", al_isEmpty),
         V("clear", "()V", al_clear), V("contains", "(Ljava/lang/Object;)Z", al_contains),
         V("indexOf", "(Ljava/lang/Object;)I", al_indexOf), V("lastIndexOf", "(Ljava/lang/Object;)I", al_lastIndexOf),

@@ -4,6 +4,8 @@ package android.view;
 public class KeyEvent {
     public static final int ACTION_DOWN = 0, ACTION_UP = 1;
     public static final int KEYCODE_ENTER = 66, KEYCODE_DEL = 67;
+    public static final int KEYCODE_BACK = 4, KEYCODE_MENU = 82, KEYCODE_HOME = 3, KEYCODE_SPACE = 62, KEYCODE_TAB = 61,
+            KEYCODE_DPAD_UP = 19, KEYCODE_DPAD_DOWN = 20, KEYCODE_DPAD_LEFT = 21, KEYCODE_DPAD_RIGHT = 22, KEYCODE_ESCAPE = 111;
 
     private final int action, keyCode;
 

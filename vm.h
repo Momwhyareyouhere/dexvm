@@ -28,6 +28,7 @@ DexFile* dexOpenMemory(const uint8_t* base, size_t size, const char* name);
 // APK files (zip): a file's bytes, malloc'ed; NULL if the APK has no such file
 int apkOpen(const char* path);
 uint8_t* apkRead(const char* name, size_t* size);
+uint8_t* systemRead(const char* name, size_t* size);   // Android's own resources (android.jar), or NULL
 void apkList(void (*visit)(const char* name, void* ctx), void* ctx);   // every file's name
 void registerAndroid(void);
 void registerGraphics(void);
@@ -173,6 +174,7 @@ Object* internString(DexFile* dex, uint32_t index);
 
 // Exceptions: creates and makes pending an exception of the named class
 void throwNew(const char* className, const char* message);
+void printJavaStack(void);
 
 // Running code
 uint64_t invokeMethod(Method* m, uint64_t* args);  // args: one entry per parameter (see NativeFn)

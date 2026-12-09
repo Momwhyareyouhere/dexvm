@@ -39,6 +39,20 @@ static void am_readFile(uint64_t* args, uint64_t* ret)
     RET_O(a);
 }
 
+// AssetManager.readSystemFile(String name): a file of Android's own resources, or null
+static void am_readSystemFile(uint64_t* args, uint64_t* ret)
+{
+    char* name = stringToUtf8(ARG_O(0));
+    size_t size = 0;
+    uint8_t* data = systemRead(name, &size);
+    free(name);
+    if (!data) { RET_O(NULL); return; }
+    ArrayObject* a = newArray(requireClass("[B"), (int32_t)size);
+    memcpy(a->data, data, size);
+    free(data);
+    RET_O(a);
+}
+
 // SystemClock.uptimeMillis(): milliseconds since boot
 static void clock_uptimeMillis(uint64_t* args, uint64_t* ret)
 {
@@ -104,7 +118,8 @@ static void animator_setProperty(uint64_t* args, uint64_t* ret)
 
 void registerAndroid(void)
 {
-    static const NativeMethodDef assets[] = {{"readFile", "(Ljava/lang/String;)[B", am_readFile, 1}, {NULL, NULL, NULL, 0}};
+    static const NativeMethodDef assets[] = {{"readFile", "(Ljava/lang/String;)[B", am_readFile, 1},
+        {"readSystemFile", "(Ljava/lang/String;)[B", am_readSystemFile, 1}, {NULL, NULL, NULL, 0}};
     registerNatives("Landroid/content/res/AssetManager;", assets);
     static const NativeMethodDef clock[] = {{"uptimeMillis", "()J", clock_uptimeMillis, 1}, {NULL, NULL, NULL, 0}};
     registerNatives("Landroid/os/SystemClock;", clock);

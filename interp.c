@@ -112,6 +112,16 @@ static Field* resolveField(DexFile* dex, uint32_t idx, int isStatic)
 
 static uint64_t runBytecode(Method* m, const uint64_t* words);
 
+// The bytecode methods running now, innermost last (for DEXVM_TRACE)
+static Method* callStack[1024];
+static int callDepth;
+
+void printJavaStack(void)
+{
+    for (int i = callDepth - 1; i >= 0 && i >= callDepth - 25; i--)
+        fprintf(stderr, "    at %s.%s%s\n", callStack[i]->cls->name, callStack[i]->name, callStack[i]->sig);
+}
+
 // Register words (a long/double = 2 words, the value in the first) into
 // per-parameter arguments for a native method, using the shorty
 static int wordsToArgs(Method* m, const uint64_t* words, uint64_t* args)
@@ -234,7 +244,18 @@ static void throwNullArray(void)
     throwNew("Ljava/lang/NullPointerException;", "Attempt to read from or write to a null array");
 }
 
+static uint64_t runBytecodeIn(Method* m, const uint64_t* words);
+
 static uint64_t runBytecode(Method* m, const uint64_t* words)
+{
+    if (callDepth < 1024) callStack[callDepth] = m;
+    callDepth++;
+    uint64_t r = runBytecodeIn(m, words);
+    callDepth--;
+    return r;
+}
+
+static uint64_t runBytecodeIn(Method* m, const uint64_t* words)
 {
     uint64_t regsLocal[64];
     uint64_t* r = m->registers <= 64 ? regsLocal : calloc(m->registers, 8);

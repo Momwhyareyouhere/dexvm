@@ -14,9 +14,13 @@ Android: their Java code here, their native ARM64 code (JNI) in
 | 3 | Window and drawing | done |
 | 4 | Input and animation | done |
 | 5 | JNI: native ARM64 libraries through arm64emu | done |
+| 6 | AppCompat: apps built on Google's support library | first app runs |
 
 The first app it ran is `example.apk`, a small Java-only "circle reveal" UI
-demo. `demo/jni-app` is one with native code (see below).
+demo. `demo/jni-app` is one with native code (see below). An Android Studio
+"Empty Activity" app from about 2018 (AppCompat and ConstraintLayout, about 1,500
+library classes) also runs and looks like it does on Android 4.4: the action bar
+in the app's theme color with its title, and a Material button.
 
 ## The framework
 
@@ -34,12 +38,19 @@ resources (`resources.arsc`, binary XML layouts and drawables), `LayoutInflater`
 `View`/`ViewGroup` with Android's measuring rules, `FrameLayout`, `LinearLayout`
 (with weights), `TextView`, `Button`, `CheckBox`, `EditText` (text goes at the
 end: no moving the cursor yet), `ListView` (only its space: no adapters yet), `Paint`/`Path`/`Matrix`,
-drawables (`ColorDrawable`, `ShapeDrawable`, `<shape>`, `<selector>`), animators
-(`ValueAnimator`, `ObjectAnimator`, `view.animate()`), posted `Runnable`s.
+drawables (`ColorDrawable`, `ShapeDrawable`, `<shape>` with round corners and
+padding, `<selector>`, `<inset>`, `<layer-list>`, `<transition>`; tints), `ImageView`,
+animators (`ValueAnimator`, `ObjectAnimator`, `view.animate()`), `Handler` with
+`Message`s, themes and styles (Android's own resources come from the SDK's
+`android.jar`: a view's attributes come from its XML, its `style=`, its default
+style from the theme, then the theme), `Activity` on `ContextThemeWrapper` with
+Android's lifecycle order, `java.util` collections (`HashMap`, `Arrays`,
+`Collections` ...).
 
 It imitates a 480x800 phone at 240 dpi (1.5 pixels per dp) running Android 4.4
-with the Holo Light theme. Not there: images (PNG drawables), themes and styles
-from the app (Holo's look is built in), scrolling, list items, menus.
+with the Holo Light theme when an app brings no theme of its own. Not there:
+images (PNG drawables), scrolling, list items, menus. A drawable XML kind it
+does not know is drawn as nothing (with a warning) instead of stopping the app.
 
 Step 1 covers all Dalvik opcodes (0x00-0xe2 without the Android 8+ invoke-custom /
 invoke-polymorphic), class loading and static initialization from dex files,

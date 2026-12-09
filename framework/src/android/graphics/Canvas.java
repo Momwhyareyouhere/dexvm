@@ -93,6 +93,28 @@ public class Canvas {
     public void drawRect(RectF r, Paint paint) { drawRect(r.left, r.top, r.right, r.bottom, paint); }
     public void drawOval(RectF oval, Paint paint) { use(paint); nDrawOval(target, oval.left, oval.top, oval.right, oval.bottom); }
     public void drawCircle(float cx, float cy, float radius, Paint paint) { use(paint); nDrawOval(target, cx - radius, cy - radius, cx + radius, cy + radius); }
+    /** A rectangle with rounded corners (each a quarter ellipse, from Bezier curves). */
+    public void drawRoundRect(RectF r, float rx, float ry, Paint paint) {
+        rx = Math.min(rx, r.width() / 2);
+        ry = Math.min(ry, r.height() / 2);
+        if (rx <= 0 || ry <= 0) { drawRect(r, paint); return; }
+        final float k = 0.5522848f;                       // Bezier handle length for a quarter circle
+        float l = r.left, t = r.top, R = r.right, b = r.bottom, kx = rx * k, ky = ry * k;
+        Path p = new Path();
+        p.moveTo(l + rx, t);
+        p.lineTo(R - rx, t);
+        p.cubicTo(R - rx + kx, t, R, t + ry - ky, R, t + ry);
+        p.lineTo(R, b - ry);
+        p.cubicTo(R, b - ry + ky, R - rx + kx, b, R - rx, b);
+        p.lineTo(l + rx, b);
+        p.cubicTo(l + rx - kx, b, l, b - ry + ky, l, b - ry);
+        p.lineTo(l, t + ry);
+        p.cubicTo(l, t + ry - ky, l + rx - kx, t, l + rx, t);
+        p.close();
+        drawPath(p, paint);
+    }
+    public void drawRoundRect(float l, float t, float r, float b, float rx, float ry, Paint paint) { drawRoundRect(new RectF(l, t, r, b), rx, ry, paint); }
+
     public void drawLine(float x0, float y0, float x1, float y1, Paint paint) { use(paint); nDrawLine(target, x0, y0, x1, y1); }
     public void drawPath(Path path, Paint paint) { use(paint); nDrawPath(target, path.ops(), path.opsLength()); }
     public void drawText(String text, float x, float y, Paint paint) {

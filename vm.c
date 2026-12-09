@@ -539,4 +539,10 @@ void throwNew(const char* className, const char* message)
     Field* f = findField(c, "detailMessage", 0);
     if (f && message) e->slots[f->slot] = (uint64_t)(uintptr_t)newString(message);
     pendingException = e;
+    static int trace = -1;
+    if (trace < 0) trace = getenv("DEXVM_TRACE") != NULL;
+    if (trace) {
+        fprintf(stderr, "dexvm: throw %s: %s\n", className, message ? message : "");
+        printJavaStack();
+    }
 }

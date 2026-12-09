@@ -22,13 +22,16 @@ public class TextView extends View {
         mTextPaint.setColor(0xde000000);              // Holo Light: primary text, dark
         mTextPaint.setTextSize(sp(defaultTextSizeSp()));
         if (attrs == null) return;
-        TypedArray a = TypedArray.android(context.getResources(), attrs, new String[] {"text", "textSize", "textColor", "gravity", "fontFamily"});
+        TypedArray a = TypedArray.themed(context, attrs, new String[] {"text", "textSize", "textColor", "gravity", "fontFamily", "textAppearance", "textAllCaps"}, defStyle);
+        if (a.hasValue(5)) setTextAppearance(context, a.getResourceId(5, 0));      // then the view's own values on top
         if (a.getString(4) != null) mTextPaint.setTypeface(android.graphics.Typeface.create(a.getString(4), 0));
         if (a.getString(0) != null) mText = a.getString(0);
         mTextPaint.setTextSize(a.getDimension(1, mTextPaint.getTextSize()));
-        mTextPaint.setColor(a.getColor(2, mTextPaint.getColor()));
+        android.content.res.ColorStateList colors = a.getColorStateList(2);
+        if (colors != null) setTextColor(colors);
         int g = a.getInt(3, -1);
         if (g >= 0) setGravity(g);
+        if (a.hasValue(6)) mAllCaps = a.getBoolean(6, false);
     }
 
     /** Holo's text sizes: TextView 14sp (Button 18sp, CheckBox 16sp) */
@@ -97,7 +100,22 @@ public class TextView extends View {
         return lines;
     }
 
+    /** The text as shown: after the transformation method (AppCompat's all caps) or textAllCaps. */
+    protected final String shownText() {
+        if (mTransformation != null) {
+            CharSequence t = mTransformation.getTransformation(mText, this);
+            return t == null ? mText : t.toString();
+        }
+        return mAllCaps ? mText.toUpperCase() : mText;
+    }
+
     @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        String saved = mText;
+        mText = shownText();                         // breakLines works on mText
+        try { measureText(widthMeasureSpec, heightMeasureSpec); } finally { mText = saved; }
+    }
+
+    private void measureText(int widthMeasureSpec, int heightMeasureSpec) {
         int pads = getCompoundPaddingLeft() + mPaddingRight;
         int widthMode = MeasureSpec.getMode(widthMeasureSpec), widthSize = MeasureSpec.getSize(widthMeasureSpec);
         float widest = 0;
@@ -111,7 +129,7 @@ public class TextView extends View {
         setMeasuredDimension(w, resolveSize(h, heightMeasureSpec));
     }
 
-    @Override protected void onDraw(Canvas canvas) { drawTextLines(canvas, mText, mTextPaint); }
+    @Override protected void onDraw(Canvas canvas) { drawTextLines(canvas, shownText(), mTextPaint); }
 
     /** Where the last drawTextLines ended: after the last character, and its line's top and bottom (EditText's cursor). */
     protected float mEndX, mEndTop, mEndBottom;
@@ -146,4 +164,107 @@ public class TextView extends View {
             mEndBottom = mEndTop + lineHeight();
         }
     }
+
+    // ---- more of TextView's API: values the app sets and reads back
+    private android.text.method.TransformationMethod mTransformation;
+    private android.text.method.MovementMethod mMovement;
+    private android.content.res.ColorStateList mTextColors, mHintColors;
+    private android.graphics.drawable.Drawable[] mCompound = new android.graphics.drawable.Drawable[4];
+    private int mMaxLines = Integer.MAX_VALUE, mMinLines;
+    private boolean mSingleLine, mLinksClickable = true, mAllCaps;
+    private android.text.TextUtils.TruncateAt mEllipsize;
+
+    public android.text.method.TransformationMethod getTransformationMethod() { return mTransformation; }
+    public void setTransformationMethod(android.text.method.TransformationMethod m) { mTransformation = m; requestLayout(); invalidate(); }
+    public android.text.method.MovementMethod getMovementMethod() { return mMovement; }
+    public void setMovementMethod(android.text.method.MovementMethod m) { mMovement = m; }
+    public boolean getLinksClickable() { return mLinksClickable; }
+    public void setLinksClickable(boolean b) { mLinksClickable = b; }
+    public void setAllCaps(boolean caps) { mAllCaps = caps; requestLayout(); invalidate(); }
+    public boolean isAllCaps() { return mAllCaps; }
+    public android.text.Layout getLayout() { return null; }
+
+    public void setTextColor(android.content.res.ColorStateList colors) {
+        if (colors == null) return;
+        mTextColors = colors;
+        setTextColor(colors.getColorForState(getDrawableState(), colors.getDefaultColor()));
+    }
+    public final android.content.res.ColorStateList getTextColors() {
+        return mTextColors != null ? mTextColors : android.content.res.ColorStateList.valueOf(getCurrentTextColor());
+    }
+    public void setHintTextColor(android.content.res.ColorStateList colors) { mHintColors = colors; }
+    public void setHintTextColor(int color) { mHintColors = android.content.res.ColorStateList.valueOf(color); }
+    public final android.content.res.ColorStateList getHintTextColors() { return mHintColors; }
+    public void setLinkTextColor(int color) { }
+
+    @Override protected void drawableStateChanged() {
+        super.drawableStateChanged();
+        if (mTextColors != null && mTextColors.isStateful()) {
+            int c = mTextColors.getColorForState(getDrawableState(), mTextColors.getDefaultColor());
+            if (c != getCurrentTextColor()) setTextColor(c);
+        }
+    }
+
+    /** A TextAppearance style: its text size, color and typeface. */
+    public void setTextAppearance(Context context, int resId) {
+        android.content.res.TypedArray a = context.obtainStyledAttributes(resId,
+                new int[] {0x01010095 /* textSize */, 0x01010098 /* textColor */, 0x010103ac /* fontFamily */});
+        if (a.hasValue(0)) mTextPaint.setTextSize(a.getDimensionPixelSize(0, (int) mTextPaint.getTextSize()));
+        if (a.hasValue(1)) {
+            android.content.res.ColorStateList c = a.getColorStateList(1);
+            if (c != null) setTextColor(c);
+        }
+        if (a.getString(2) != null) mTextPaint.setTypeface(android.graphics.Typeface.create(a.getString(2), 0));
+        a.recycle();
+        requestLayout();
+        invalidate();
+    }
+    public void setTextAppearance(int resId) { setTextAppearance(getContext(), resId); }
+
+    public void setMaxLines(int n) { mMaxLines = n; requestLayout(); }
+    public int getMaxLines() { return mMaxLines; }
+    public void setMinLines(int n) { mMinLines = n; requestLayout(); }
+    public int getMinLines() { return mMinLines; }
+    public void setLines(int n) { mMinLines = mMaxLines = n; requestLayout(); }
+    public void setSingleLine() { setSingleLine(true); }
+    public void setSingleLine(boolean single) { mSingleLine = single; if (single) mMaxLines = 1; requestLayout(); }
+    public void setEllipsize(android.text.TextUtils.TruncateAt where) { mEllipsize = where; invalidate(); }
+    public android.text.TextUtils.TruncateAt getEllipsize() { return mEllipsize; }
+    public void setHorizontallyScrolling(boolean b) { }
+    public void setIncludeFontPadding(boolean b) { }
+    public void setLineSpacing(float add, float mult) { }
+    public void setMaxWidth(int px) { }
+    public void setMinWidth(int px) { setMinimumWidth(px); }
+    public void setMaxEms(int ems) { }
+    public void setTypeface(android.graphics.Typeface tf) { mTextPaint.setTypeface(tf); requestLayout(); invalidate(); }
+    public void setTypeface(android.graphics.Typeface tf, int style) { setTypeface(tf); }
+    public android.graphics.Typeface getTypeface() { return mTextPaint.getTypeface(); }
+    public int getLineHeight() { return lineHeight(); }
+    public void setHint(CharSequence hint) { }
+
+    // compound drawables (icons beside the text): kept, not drawn yet
+    public void setCompoundDrawables(android.graphics.drawable.Drawable l, android.graphics.drawable.Drawable t,
+                                     android.graphics.drawable.Drawable r, android.graphics.drawable.Drawable b) {
+        mCompound = new android.graphics.drawable.Drawable[] {l, t, r, b};
+        requestLayout();
+        invalidate();
+    }
+    public void setCompoundDrawablesWithIntrinsicBounds(android.graphics.drawable.Drawable l, android.graphics.drawable.Drawable t,
+                                                        android.graphics.drawable.Drawable r, android.graphics.drawable.Drawable b) {
+        for (android.graphics.drawable.Drawable d : new android.graphics.drawable.Drawable[] {l, t, r, b})
+            if (d != null) d.setBounds(0, 0, d.getIntrinsicWidth(), d.getIntrinsicHeight());
+        setCompoundDrawables(l, t, r, b);
+    }
+    public void setCompoundDrawablesWithIntrinsicBounds(int l, int t, int r, int b) {
+        setCompoundDrawablesWithIntrinsicBounds(drawableOrNull(l), drawableOrNull(t), drawableOrNull(r), drawableOrNull(b));
+    }
+    private android.graphics.drawable.Drawable drawableOrNull(int id) { return id == 0 ? null : getResources().getDrawable(id); }
+    public void setCompoundDrawablesRelative(android.graphics.drawable.Drawable s, android.graphics.drawable.Drawable t,
+                                             android.graphics.drawable.Drawable e, android.graphics.drawable.Drawable b) { setCompoundDrawables(s, t, e, b); }
+    public void setCompoundDrawablesRelativeWithIntrinsicBounds(android.graphics.drawable.Drawable s, android.graphics.drawable.Drawable t,
+                                                                android.graphics.drawable.Drawable e, android.graphics.drawable.Drawable b) { setCompoundDrawablesWithIntrinsicBounds(s, t, e, b); }
+    public void setCompoundDrawablesRelativeWithIntrinsicBounds(int s, int t, int e, int b) { setCompoundDrawablesWithIntrinsicBounds(s, t, e, b); }
+    public android.graphics.drawable.Drawable[] getCompoundDrawables() { return mCompound.clone(); }
+    public android.graphics.drawable.Drawable[] getCompoundDrawablesRelative() { return mCompound.clone(); }
+    public void setCompoundDrawablePadding(int pad) { }
 }

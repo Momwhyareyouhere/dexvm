@@ -4,6 +4,34 @@ public final class Rect {
     public int left, top, right, bottom;
     public Rect() { }
     public Rect(int l, int t, int r, int b) { left = l; top = t; right = r; bottom = b; }
+    public Rect(Rect r) { if (r != null) set(r); }
+    public void setEmpty() { left = top = right = bottom = 0; }
+    public void offset(int dx, int dy) { left += dx; right += dx; top += dy; bottom += dy; }
+    public void offsetTo(int x, int y) { right += x - left; bottom += y - top; left = x; top = y; }
+    public void inset(int dx, int dy) { left += dx; top += dy; right -= dx; bottom -= dy; }
+    public boolean intersect(int l, int t, int r, int b) {
+        if (left < r && l < right && top < b && t < bottom) {
+            if (left < l) left = l;
+            if (top < t) top = t;
+            if (right > r) right = r;
+            if (bottom > b) bottom = b;
+            return true;
+        }
+        return false;
+    }
+    public boolean intersect(Rect r) { return intersect(r.left, r.top, r.right, r.bottom); }
+    public void union(Rect r) {
+        if (r.isEmpty()) return;
+        if (isEmpty()) { set(r); return; }
+        left = Math.min(left, r.left); top = Math.min(top, r.top);
+        right = Math.max(right, r.right); bottom = Math.max(bottom, r.bottom);
+    }
+    @Override public boolean equals(Object o) {
+        if (!(o instanceof Rect)) return false;
+        Rect r = (Rect) o;
+        return left == r.left && top == r.top && right == r.right && bottom == r.bottom;
+    }
+    @Override public int hashCode() { return ((left * 31 + top) * 31 + right) * 31 + bottom; }
     public void set(int l, int t, int r, int b) { left = l; top = t; right = r; bottom = b; }
     public void set(Rect r) { set(r.left, r.top, r.right, r.bottom); }
     public int width() { return right - left; }

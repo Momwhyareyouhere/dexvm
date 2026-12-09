@@ -41,6 +41,16 @@ public abstract class ViewGroup extends View implements ViewParent {
             rightMargin = a.getDimensionPixelSize(6, rightMargin);
         }
         public MarginLayoutParams(int width, int height) { super(width, height); }
+
+        // start/end are left/right: this framework lays out left to right only
+        public int getMarginStart() { return leftMargin; }
+        public int getMarginEnd() { return rightMargin; }
+        public void setMarginStart(int m) { leftMargin = m; }
+        public void setMarginEnd(int m) { rightMargin = m; }
+        public boolean isMarginRelative() { return false; }
+        public int getLayoutDirection() { return 0; }
+        public void setLayoutDirection(int d) { }
+        public void resolveLayoutDirection(int d) { }
         public MarginLayoutParams(LayoutParams source) { super(source); }
         public MarginLayoutParams(MarginLayoutParams source) {
             super(source);
@@ -232,5 +242,14 @@ public abstract class ViewGroup extends View implements ViewParent {
     @Override void dispatchDetachedFromWindow() {
         for (int i = 0; i < children.size(); i++) children.get(i).dispatchDetachedFromWindow();
         super.dispatchDetachedFromWindow();
+    }
+
+    @Override public View findFocus() {
+        if (isFocused()) return this;
+        for (int i = 0; i < getChildCount(); i++) {
+            View f = getChildAt(i).findFocus();
+            if (f != null) return f;
+        }
+        return null;
     }
 }
