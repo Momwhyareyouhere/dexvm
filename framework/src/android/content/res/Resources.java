@@ -203,14 +203,43 @@ public class Resources {
 
     private static final java.util.HashMap<String, Integer> androidAttrs = new java.util.HashMap<String, Integer>();
 
-    /** The id of android:attr/name (cached), or 0. */
+    /**
+     * The id of android:attr/name, or 0: from Android's own table (the SDK's
+     * android.jar) when there is one, else as learned from the resource maps
+     * of the binary XML files read so far (every layout names the ids of the
+     * Android attributes it uses), so apps run without the SDK too.
+     */
     public static int androidAttr(Resources res, String name) {
         Integer id = androidAttrs.get(name);
-        if (id == null) {
-            id = res.getIdentifier(name, "attr", "android");
-            androidAttrs.put(name, id);
+        if (id != null) return id;
+        int found = system() != null ? res.getIdentifier(name, "attr", "android") : builtInAttr(name);
+        if (found != 0) androidAttrs.put(name, found);
+        return found;
+    }
+
+    private static java.util.HashMap<String, Integer> builtIn;
+
+    /** The id from the list built into the framework (AndroidAttrIds), or 0. */
+    private static int builtInAttr(String name) {
+        if (builtIn == null) {
+            builtIn = new java.util.HashMap<String, Integer>();
+            String d = AndroidAttrIds.DATA;
+            for (int at = 0; at < d.length(); ) {
+                int nl = d.indexOf('\n', at), sp = d.indexOf(' ', at);
+                if (nl < 0 || sp < 0 || sp > nl) break;
+                int id = 0;
+                for (int k = sp + 1; k < nl; k++) id = id << 4 | Character.digit(d.charAt(k), 16);
+                builtIn.put(d.substring(at, sp), id);
+                at = nl + 1;
+            }
         }
-        return id;
+        Integer id = builtIn.get(name);
+        return id == null ? 0 : id;
+    }
+
+    /** Remembers the id of android:attr/name, seen in a binary XML file. */
+    static void learnAndroidAttr(String name, int id) {
+        if (name != null && !name.isEmpty() && !androidAttrs.containsKey(name)) androidAttrs.put(name, id);
     }
 
     public ColorStateList getColorStateList(int id) { return getColorStateList(id, null); }

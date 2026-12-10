@@ -42,7 +42,12 @@ public final class BinaryXml implements XmlResourceParser {
             if (type == 0x0001) strings = Chunks.stringPool(b, at);
             else if (type == 0x0180) {
                 resourceIds = new int[(size - header) / 4];
-                for (int i = 0; i < resourceIds.length; i++) resourceIds[i] = Chunks.u32(b, at + header + 4 * i);
+                for (int i = 0; i < resourceIds.length; i++) {
+                    resourceIds[i] = Chunks.u32(b, at + header + 4 * i);
+                    // the map gives the ids of the attribute names (string i):
+                    // Android's are learned, for when its own table is missing
+                    if ((resourceIds[i] >>> 24) == 1) Resources.learnAndroidAttr(str(i), resourceIds[i]);
+                }
             } else if (type == 0x0102) {                   // start of an element
                 int ext = at + header;
                 name = str(Chunks.u32(b, ext + 4));
