@@ -16,7 +16,7 @@ CC ?= cc
 CFLAGS ?= -O2 -g
 CFLAGS += -std=c11 -fno-strict-aliasing -Wall -Wextra -Wno-unused-parameter
 CFLAGS += -D_GNU_SOURCE $(shell pkg-config --cflags sdl2 cairo-ft fontconfig)
-LDLIBS = -lm -lz $(shell pkg-config --libs sdl2 cairo-ft fontconfig)
+LDLIBS = -lm -lz -ldl $(shell pkg-config --libs sdl2 cairo-ft fontconfig)
 
 SOURCES = main.c dex.c vm.c interp.c jlang.c apk.c android.c gfx.c jni.c
 OBJECTS = $(SOURCES:.c=.o)

@@ -237,7 +237,15 @@ public class TextView extends View {
     public void setMinWidth(int px) { setMinimumWidth(px); }
     public void setMaxEms(int ems) { }
     public void setTypeface(android.graphics.Typeface tf) { mTextPaint.setTypeface(tf); requestLayout(); invalidate(); }
-    public void setTypeface(android.graphics.Typeface tf, int style) { setTypeface(tf); }
+    public void setTypeface(android.graphics.Typeface tf, int style) { setTypeface(style > 0 ? android.graphics.Typeface.create(tf, style) : tf); }
+    public void setShadowLayer(float radius, float dx, float dy, int color) {
+        mTextPaint.setShadowLayer(radius, dx, dy, color);
+        invalidate();
+    }
+    public float getShadowRadius() { return mTextPaint.getShadowLayerRadius(); }
+    public float getShadowDx() { return mTextPaint.getShadowLayerDx(); }
+    public float getShadowDy() { return mTextPaint.getShadowLayerDy(); }
+    public int getShadowColor() { return mTextPaint.getShadowLayerColor(); }
     public android.graphics.Typeface getTypeface() { return mTextPaint.getTypeface(); }
     public int getLineHeight() { return lineHeight(); }
     public void setHint(CharSequence hint) { }

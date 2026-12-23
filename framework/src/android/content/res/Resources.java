@@ -298,7 +298,24 @@ public class Resources {
         TypedValue v = value(id);
         if (v.type >= TypedValue.TYPE_FIRST_COLOR_INT && v.type <= TypedValue.TYPE_LAST_COLOR_INT) return new ColorDrawable(v.data);
         if (v.type == TypedValue.TYPE_STRING && v.string.endsWith(".xml")) return Drawable.createFromXml(this, (BinaryXml) getXml(id));
-        if (v.type == TypedValue.TYPE_STRING) return Drawable.createFromFile(v.string);
+        if (v.type == TypedValue.TYPE_STRING) {
+            byte[] b = readFileResource(id);
+            android.graphics.Bitmap bm = b == null ? null : android.graphics.BitmapFactory.decodeByteArray(b, 0, b.length);
+            return bm != null ? new android.graphics.drawable.BitmapDrawable(this, bm) : Drawable.createFromFile(v.string);
+        }
         throw new NotFoundException(tableOf(id).name(id) + " is not a drawable");
+    }
+
+    /** The bytes of a file resource (a picture, raw/), or null when it is not a file. */
+    public byte[] readFileResource(int id) {
+        TypedValue v = value(id);
+        if (v.type != TypedValue.TYPE_STRING) return null;
+        return (id >>> 24) == 1 ? AssetManager.readSystemFile(v.string) : AssetManager.readFile(v.string);
+    }
+
+    public java.io.InputStream openRawResource(int id) {
+        byte[] b = readFileResource(id);
+        if (b == null) throw new NotFoundException(tableOf(id).name(id) + " is not a file");
+        return new java.io.ByteArrayInputStream(b);
     }
 }

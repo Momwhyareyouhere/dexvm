@@ -16,6 +16,8 @@ public class Paint {
     private float strokeWidth;
     private float textSize = 12;
     private Typeface typeface = Typeface.DEFAULT;
+    private float shadowRadius, shadowDx, shadowDy;
+    private int shadowColor;
 
     public Paint() { }
     public Paint(int flags) { this.flags = flags; }
@@ -24,6 +26,7 @@ public class Paint {
     public void set(Paint p) {
         flags = p.flags; color = p.color; style = p.style; cap = p.cap; join = p.join;
         strokeWidth = p.strokeWidth; textSize = p.textSize; typeface = p.typeface;
+        shadowRadius = p.shadowRadius; shadowDx = p.shadowDx; shadowDy = p.shadowDy; shadowColor = p.shadowColor;
     }
 
     public int getFlags() { return flags; }
@@ -50,8 +53,18 @@ public class Paint {
     public Typeface setTypeface(Typeface t) { typeface = t == null ? Typeface.DEFAULT : t; return typeface; }
 
     /** In C, with the system's sans-serif font: the width the text takes. */
-    private static native float nMeasureText(String text, float size, boolean light);
-    public float measureText(String text) { return nMeasureText(text, textSize, typeface.isLight()); }
+    private static native float nMeasureText(String text, float size, int weight);
+    public float measureText(String text) { return nMeasureText(text, textSize, typeface.weight()); }
+
+    /** A shadow under text (Canvas.drawText draws it; other shapes have none here). */
+    public void setShadowLayer(float radius, float dx, float dy, int color) {
+        shadowRadius = radius; shadowDx = dx; shadowDy = dy; shadowColor = color;
+    }
+    public void clearShadowLayer() { shadowRadius = 0; }
+    public float getShadowLayerRadius() { return shadowRadius; }
+    public float getShadowLayerDx() { return shadowDx; }
+    public float getShadowLayerDy() { return shadowDy; }
+    public int getShadowLayerColor() { return shadowColor; }
     /** Distance from the baseline up to the top of the text (negative, as Android); Roboto's proportions. */
     public float ascent() { return -0.928f * textSize; }
     public float descent() { return 0.244f * textSize; }

@@ -20,7 +20,7 @@ import android.view.Window;
  * window) and runs its lifecycle: onCreate, onStart, onPostCreate, onResume,
  * onPostResume.
  */
-public class Activity extends ContextThemeWrapper implements Window.Callback {
+public class Activity extends ContextThemeWrapper implements Window.Callback, android.view.ViewRoot.KeyTarget {
     private Resources resources;
     private Window window;
     private boolean finished, destroyed;

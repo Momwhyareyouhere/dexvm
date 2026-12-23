@@ -21,6 +21,7 @@ public class ViewPropertyAnimator {
     // pending properties: which, and their end values
     private final ArrayList<Integer> props = new ArrayList<Integer>();
     private final ArrayList<Float> ends = new ArrayList<Float>();
+    private final ArrayList<Boolean> relative = new ArrayList<Boolean>();   // ...By(): the end is the start plus the value
     private ValueAnimator current;
     private final Runnable starter = new Runnable() { public void run() { startAnimation(); } };
 
@@ -44,12 +45,20 @@ public class ViewPropertyAnimator {
     public ViewPropertyAnimator translationY(float v) { return animate(TRANSLATION_Y, v); }
     public ViewPropertyAnimator alpha(float v) { return animate(ALPHA, v); }
     public ViewPropertyAnimator rotation(float v) { return animate(ROTATION, v); }
+    public ViewPropertyAnimator scaleXBy(float v) { return animate(SCALE_X, v, true); }
+    public ViewPropertyAnimator scaleYBy(float v) { return animate(SCALE_Y, v, true); }
+    public ViewPropertyAnimator translationXBy(float v) { return animate(TRANSLATION_X, v, true); }
+    public ViewPropertyAnimator translationYBy(float v) { return animate(TRANSLATION_Y, v, true); }
+    public ViewPropertyAnimator alphaBy(float v) { return animate(ALPHA, v, true); }
+    public ViewPropertyAnimator rotationBy(float v) { return animate(ROTATION, v, true); }
 
-    private ViewPropertyAnimator animate(int prop, float end) {
+    private ViewPropertyAnimator animate(int prop, float end) { return animate(prop, end, false); }
+    private ViewPropertyAnimator animate(int prop, float end, boolean by) {
         for (int i = 0; i < props.size(); i++)
-            if (props.get(i).intValue() == prop) { ends.set(i, Float.valueOf(end)); return this; }
+            if (props.get(i).intValue() == prop) { ends.set(i, Float.valueOf(end)); relative.set(i, Boolean.valueOf(by)); return this; }
         props.add(Integer.valueOf(prop));
         ends.add(Float.valueOf(end));
+        relative.add(Boolean.valueOf(by));
         view.removeCallbacks(starter);
         view.postOnAnimation(starter);
         return this;
@@ -65,6 +74,7 @@ public class ViewPropertyAnimator {
         view.removeCallbacks(starter);
         props.clear();
         ends.clear();
+        relative.clear();
         if (current != null) current.cancel();
     }
 
@@ -99,10 +109,11 @@ public class ViewPropertyAnimator {
         for (int i = 0; i < n; i++) {
             which[i] = props.get(i).intValue();
             from[i] = get(which[i]);
-            to[i] = ends.get(i).floatValue();
+            to[i] = ends.get(i).floatValue() + (relative.get(i).booleanValue() ? from[i] : 0);
         }
         props.clear();
         ends.clear();
+        relative.clear();
         final ValueAnimator a = ValueAnimator.ofFloat(0, 1);
         a.setDuration(getDuration());
         a.setStartDelay(startDelay);

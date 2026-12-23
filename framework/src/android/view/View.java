@@ -405,10 +405,17 @@ public class View implements android.graphics.drawable.Drawable.Callback {
         mFocused = focused;
         refreshDrawableState();
         onFocusChanged(focused, 0, null);
+        if (mOnFocusChangeListener != null) mOnFocusChangeListener.onFocusChange(this, focused);
         invalidate();
     }
     protected void onFocusChanged(boolean gainFocus, int direction, Rect previouslyFocusedRect) { }
-    public boolean onKeyDown(int keyCode, KeyEvent event) { return false; }
+    /** As Android: the confirm keys (Enter, D-pad centre) click a clickable view. */
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        boolean confirm = keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER;
+        if (confirm && isEnabled() && isClickable()) { performClick(); return true; }
+        return false;
+    }
     /**
      * Typed text for the focused view (Android sends it through an
      * InputConnection; this framework calls the view directly).

@@ -13,9 +13,11 @@ import android.widget.FrameLayout;
 
 /** Starts the app: reads its manifest, creates its launcher activity, and runs frames. */
 public final class ActivityThread {
-    // The pretend device: a 480x800 phone at 240 dpi (Android's "hdpi", 1.5 pixels per dp)
-    static final int WIDTH = 480, HEIGHT = 800;
-    static final float DENSITY = 1.5f;
+    // The pretend device: a 480x800 phone at 240 dpi (Android's "hdpi", 1.5 pixels
+    // per dp), turned sideways for a landscape activity. A TV app (one the TV
+    // launcher lists, LEANBACK_LAUNCHER) gets a 1080p TV at 320 dpi, as Android TV.
+    static int WIDTH = 480, HEIGHT = 800;
+    static float DENSITY = 1.5f;
 
     /** In C: an object of the named class, made with its constructor without arguments. */
     private static native Object newInstance(String className);
@@ -26,6 +28,7 @@ public final class ActivityThread {
         String launcher = findLauncher(new BinaryXml(manifest));
         if (launcher == null) throw new IllegalStateException("The manifest names no launcher activity");
         System.out.println("starting " + launcher);
+        pickScreen(new BinaryXml(manifest), launcher);
         android.content.Context.setPackage(packageOf(new BinaryXml(manifest)));
 
         DisplayMetrics metrics = new DisplayMetrics();
@@ -44,6 +47,7 @@ public final class ActivityThread {
         android.view.View decor = activity.getWindow().getDecorView();
         decor.setBackground(windowBackground(activity));
         ViewRoot root = new ViewRoot(decor, WIDTH, HEIGHT);
+        root.setKeyTarget(activity);
 
         activity.onCreate(null);
         activity.onStart();
@@ -57,7 +61,7 @@ public final class ActivityThread {
         if (args.length == 0) {          // no test steps: show the app in a window
             if (!WindowSurface.open(WIDTH, HEIGHT, appLabel(resources))) throw new IllegalStateException("Cannot open a window");
             WindowSurface.present(canvas);
-            runWindow(root, canvas);
+            runWindow(root, canvas, activity);
             return;
         }
         System.out.print(ViewRoot.describe(root.getView()));
@@ -89,17 +93,30 @@ public final class ActivityThread {
             } else if (step.startsWith("type:")) {        // type:text goes to the focused view
                 root.dispatchText(step.substring(5));
                 System.out.println("type " + step.substring(5));
-            } else if (step.equals("key:del") || step.equals("key:enter")) {
-                root.dispatchKey(step.equals("key:del") ? android.view.KeyEvent.KEYCODE_DEL : android.view.KeyEvent.KEYCODE_ENTER);
-                System.out.println(step);
+            } else if (step.startsWith("key:")) {         // key:enter, del, left, right, up, down, back, or a key code
+                root.dispatchKey(keyCode(step.substring(4)));
+                System.out.println(step + (activity.isFinishing() ? " (the activity finished)" : ""));
             } else if (step.equals("tree")) {
                 System.out.print(ViewRoot.describe(root.getView()));
             } else throw new IllegalArgumentException("unknown step " + step);
         }
     }
 
+    private static int keyCode(String name) {
+        switch (name) {
+            case "del": return android.view.KeyEvent.KEYCODE_DEL;
+            case "enter": return android.view.KeyEvent.KEYCODE_ENTER;
+            case "left": return android.view.KeyEvent.KEYCODE_DPAD_LEFT;
+            case "right": return android.view.KeyEvent.KEYCODE_DPAD_RIGHT;
+            case "up": return android.view.KeyEvent.KEYCODE_DPAD_UP;
+            case "down": return android.view.KeyEvent.KEYCODE_DPAD_DOWN;
+            case "back": return android.view.KeyEvent.KEYCODE_BACK;
+            default: return Integer.parseInt(name);
+        }
+    }
+
     /** Frames until the window is closed: about 60 a second, each drawn only if something changed. */
-    private static void runWindow(ViewRoot root, Canvas canvas) throws InterruptedException {
+    private static void runWindow(ViewRoot root, Canvas canvas, Activity activity) throws InterruptedException {
         long next = SystemClock.uptimeMillis();
         while (true) {
             for (long e = WindowSurface.poll(); e >= 0; e = WindowSurface.poll()) {
@@ -119,6 +136,7 @@ public final class ActivityThread {
                 else if (type == WindowSurface.MOVE) root.dispatchTouch(MotionEvent.ACTION_MOVE, x, y);
                 else if (type == WindowSurface.RELEASE) root.dispatchTouch(MotionEvent.ACTION_UP, x, y);
             }
+            if (activity.isFinishing()) return;                  // finish(): the app is done
             if (root.doFrame(canvas)) WindowSurface.present(canvas);
             next += 16;
             long wait = next - SystemClock.uptimeMillis();
@@ -222,6 +240,35 @@ public final class ActivityThread {
     }
 
     /** The activity whose intent filter has the MAIN action. */
+    /** The screen for the launcher activity: a TV, a phone on its side (screenOrientation landscape), or upright. */
+    private static void pickScreen(BinaryXml x, String launcher) {
+        String pkg = "";
+        boolean inLauncher = false, tv = false, landscape = false;
+        int t;
+        while ((t = x.next()) != BinaryXml.END_DOCUMENT) {
+            if (t == BinaryXml.END_TAG && x.getName().equals("activity")) inLauncher = false;
+            if (t != BinaryXml.START_TAG) continue;
+            String tag = x.getName();
+            if (tag.equals("manifest")) pkg = x.getAttributeValue(null, "package");
+            else if (tag.equals("activity")) {
+                String name = x.getAttributeValue(BinaryXml.ANDROID, "name");
+                if (name.startsWith(".")) name = pkg + name;
+                else if (name.indexOf('.') < 0) name = pkg + "." + name;
+                inLauncher = name.equals(launcher);
+                if (inLauncher) {
+                    // landscape 0, sensorLandscape 6, reverseLandscape 8, userLandscape 11
+                    int o = x.getAttributeIntValue(BinaryXml.ANDROID, "screenOrientation", -1);
+                    landscape = o == 0 || o == 6 || o == 8 || o == 11;
+                }
+            } else if (inLauncher && tag.equals("category")
+                    && "android.intent.category.LEANBACK_LAUNCHER".equals(x.getAttributeValue(BinaryXml.ANDROID, "name"))) {
+                tv = true;
+            }
+        }
+        if (tv) { WIDTH = 1920; HEIGHT = 1080; DENSITY = 2f; }
+        else if (landscape) { WIDTH = 800; HEIGHT = 480; }
+    }
+
     private static String findLauncher(BinaryXml x) {
         String pkg = "", activity = null;
         int t;

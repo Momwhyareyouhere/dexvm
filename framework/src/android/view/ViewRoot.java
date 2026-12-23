@@ -60,9 +60,82 @@ public final class ViewRoot implements ViewParent {
 
     /** Typed text from the window (or a test step) for the focused view. */
     public void dispatchText(String text) { if (focused != null) focused.onTextInput(text); }
-    /** A key that is not text (KeyEvent.KEYCODE_DEL, KEYCODE_ENTER) for the focused view. */
+    /** Who hears the keys no view used: the activity. */
+    public interface KeyTarget {
+        boolean dispatchKeyEvent(KeyEvent event);
+        boolean onKeyDown(int keyCode, KeyEvent event);
+        boolean onKeyUp(int keyCode, KeyEvent event);
+    }
+    private KeyTarget keyTarget;
+    public void setKeyTarget(KeyTarget t) { keyTarget = t; }
+
+    /**
+     * A key that is not text (KeyEvent.KEYCODE_...), in Android's order: the
+     * activity's dispatchKeyEvent, the focused view, the activity's onKeyDown,
+     * and last the arrows move the focus. Then the key goes up (onKeyUp: Back).
+     */
     public void dispatchKey(int keyCode) {
-        if (focused != null) focused.onKeyDown(keyCode, new KeyEvent(KeyEvent.ACTION_DOWN, keyCode));
+        if (focused != null && !inThisWindow(focused)) setFocus(null);   // taken out of the window: no focus (as Android)
+        KeyEvent down = new KeyEvent(KeyEvent.ACTION_DOWN, keyCode);
+        boolean used = keyTarget != null && keyTarget.dispatchKeyEvent(down);
+        if (!used && focused != null) used = focused.onKeyDown(keyCode, down);
+        if (!used && keyTarget != null) used = keyTarget.onKeyDown(keyCode, down);
+        if (!used) used = moveFocus(keyCode);
+        KeyEvent up = new KeyEvent(KeyEvent.ACTION_UP, keyCode);
+        if (keyTarget != null && !keyTarget.dispatchKeyEvent(up)) keyTarget.onKeyUp(keyCode, up);
+    }
+
+    private boolean inThisWindow(View v) {
+        Object p = v;
+        while (p instanceof View) {
+            if (((View) p).getVisibility() != View.VISIBLE) return false;
+            p = ((View) p).getParent();
+        }
+        return p == this;
+    }
+
+    /** The arrows: the focus goes to the nearest focusable view that way (its centre must lie that way). */
+    private boolean moveFocus(int keyCode) {
+        int dx = 0, dy = 0;
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_DPAD_LEFT: dx = -1; break;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: dx = 1; break;
+            case KeyEvent.KEYCODE_DPAD_UP: dy = -1; break;
+            case KeyEvent.KEYCODE_DPAD_DOWN: dy = 1; break;
+            default: return false;
+        }
+        java.util.ArrayList<View> all = new java.util.ArrayList<View>();
+        collectFocusable(view, all);
+        if (all.isEmpty()) return false;
+        if (focused == null || !all.contains(focused)) return all.get(0).requestFocus();
+        float[] from = centre(focused);
+        View best = null;
+        float bestScore = Float.MAX_VALUE;
+        for (View v : all) {
+            if (v == focused) continue;
+            float[] c = centre(v);
+            float along = (c[0] - from[0]) * dx + (c[1] - from[1]) * dy;            // how far that way
+            float across = Math.abs((c[0] - from[0]) * dy) + Math.abs((c[1] - from[1]) * dx);
+            if (along <= 0) continue;
+            float score = along + 2 * across;                                       // straight on is best
+            if (score < bestScore) { bestScore = score; best = v; }
+        }
+        return best != null && best.requestFocus();
+    }
+
+    private static void collectFocusable(View v, java.util.ArrayList<View> out) {
+        if (v.getVisibility() != View.VISIBLE) return;
+        if (v.isFocusable() && v.isEnabled()) out.add(v);
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) collectFocusable(g.getChildAt(i), out);
+        }
+    }
+
+    private static float[] centre(View v) {
+        int[] at = new int[2];
+        v.getLocationInWindow(at);
+        return new float[] {at[0] + v.getWidth() / 2f, at[1] + v.getHeight() / 2f};
     }
 
     /** A touch from the window (or a test step) at x, y in window pixels. */

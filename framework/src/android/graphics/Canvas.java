@@ -27,7 +27,9 @@ public class Canvas {
     private static native void nDrawOval(long t, float l, float top, float r, float b);
     private static native void nDrawLine(long t, float x0, float y0, float x1, float y1);
     private static native void nDrawPath(long t, float[] ops, int length);
-    private static native void nDrawText(long t, String text, float x, float y, float size, boolean light);
+    private static native void nDrawText(long t, String text, float x, float y, float size, int weight);
+    private static native void nDrawBitmap(long t, long bitmap, float sl, float st, float sr, float sb,
+                                           float dl, float dt, float dr, float db, int alpha);
     private static native boolean nWritePng(long t, String path);
 
     public Canvas() { target = 0; width = height = 0; }
@@ -118,7 +120,43 @@ public class Canvas {
     public void drawLine(float x0, float y0, float x1, float y1, Paint paint) { use(paint); nDrawLine(target, x0, y0, x1, y1); }
     public void drawPath(Path path, Paint paint) { use(paint); nDrawPath(target, path.ops(), path.opsLength()); }
     public void drawText(String text, float x, float y, Paint paint) {
+        float r = paint.getShadowLayerRadius();
+        int sc = paint.getShadowLayerColor();
+        if (r > 0 && (sc >>> 24) != 0) {
+            // A blurred shadow, roughly: copies of the text in rings around it, each faint
+            drawCalls++;
+            int a = Math.max(1, (sc >>> 24) * (paint.getColor() >>> 24) / 255 / 6);
+            nPaint(target, (sc & 0xffffff) | (a << 24), 0, 0, 0, 0, true);
+            float sx = x + paint.getShadowLayerDx(), sy = y + paint.getShadowLayerDy();
+            for (int ring = 1; ring <= 3; ring++) {
+                float d = r * ring / 4;
+                for (int k = 0; k < 8; k++) {
+                    double angle = Math.PI / 4 * k;
+                    nDrawText(target, text, sx + (float) Math.cos(angle) * d, sy + (float) Math.sin(angle) * d,
+                            paint.getTextSize(), paint.getTypeface().weight());
+                }
+            }
+        }
         use(paint);
-        nDrawText(target, text, x, y, paint.getTextSize(), paint.getTypeface().isLight());
+        nDrawText(target, text, x, y, paint.getTextSize(), paint.getTypeface().weight());
+    }
+
+    public void drawBitmap(Bitmap bitmap, Rect src, RectF dst, Paint paint) {
+        if (dst == null) return;
+        bitmap(bitmap, src, dst.left, dst.top, dst.right, dst.bottom, paint);
+    }
+    public void drawBitmap(Bitmap bitmap, Rect src, Rect dst, Paint paint) {
+        if (dst == null) return;
+        bitmap(bitmap, src, dst.left, dst.top, dst.right, dst.bottom, paint);
+    }
+    public void drawBitmap(Bitmap bitmap, float left, float top, Paint paint) {
+        bitmap(bitmap, null, left, top, left + bitmap.getWidth(), top + bitmap.getHeight(), paint);
+    }
+    private void bitmap(Bitmap b, Rect src, float l, float t, float r, float bottom, Paint paint) {
+        if (b.isRecycled()) throw new RuntimeException("Canvas: trying to use a recycled bitmap " + b);
+        drawCalls++;
+        float sl = 0, st = 0, sr = b.getWidth(), sb = b.getHeight();
+        if (src != null) { sl = src.left; st = src.top; sr = src.right; sb = src.bottom; }
+        nDrawBitmap(target, b.nativeHandle(), sl, st, sr, sb, l, t, r, bottom, paint != null ? paint.getAlpha() : 255);
     }
 }

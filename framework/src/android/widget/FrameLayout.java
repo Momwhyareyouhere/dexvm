@@ -19,6 +19,8 @@ public class FrameLayout extends ViewGroup {
         public LayoutParams(int width, int height) { super(width, height); }
         public LayoutParams(int width, int height, int gravity) { super(width, height); this.gravity = gravity; }
         public LayoutParams(ViewGroup.LayoutParams source) { super(source); }
+        public LayoutParams(ViewGroup.MarginLayoutParams source) { super(source); }
+        public LayoutParams(LayoutParams source) { super(source); gravity = source.gravity; }
     }
 
     public FrameLayout(Context context) { super(context); }

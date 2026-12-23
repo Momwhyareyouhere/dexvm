@@ -45,6 +45,9 @@ public class ImageView extends android.view.View {
         invalidate();
     }
 
+    public void setImageBitmap(android.graphics.Bitmap bm) {
+        setImageDrawable(bm == null ? null : new android.graphics.drawable.BitmapDrawable(getContext().getResources(), bm));
+    }
     public void setImageResource(int resId) { setImageDrawable(resId == 0 ? null : getContext().getResources().getDrawable(resId)); }
     public void setImageLevel(int level) { if (drawable != null && drawable.setLevel(level)) invalidate(); }
     public void setImageState(int[] state, boolean merge) { if (drawable != null) drawable.setState(state); }

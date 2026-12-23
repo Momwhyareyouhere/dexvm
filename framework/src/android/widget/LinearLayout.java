@@ -28,6 +28,8 @@ public class LinearLayout extends ViewGroup {
         public LayoutParams(int width, int height) { super(width, height); }
         public LayoutParams(int width, int height, float weight) { super(width, height); this.weight = weight; }
         public LayoutParams(ViewGroup.LayoutParams source) { super(source); }
+        public LayoutParams(ViewGroup.MarginLayoutParams source) { super(source); }
+        public LayoutParams(LayoutParams source) { super(source); weight = source.weight; gravity = source.gravity; }
     }
 
     private int orientation;
